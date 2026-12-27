@@ -1,0 +1,53 @@
+package com.lzl.musemulti.web
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+
+object MuseWebView {
+    const val HOME_URL = "https://muse.ai"
+
+    /**
+     * 创建配置安全的 WebView。必须在账号独立进程中调用
+     * （Application 已按槽位设置 dataDirectorySuffix），否则隔离不成立。
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun create(context: Context): WebView {
+        val webView = WebView(context)
+        with(webView.settings) {
+            // muse.ai 是重 JS 的 Web 应用，必须开启；不注入任何 JS 接口。
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            // 登录态持久化依赖 Cookie + DOM Storage；数据库存储保持开启兼容旧页面。
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            // 安全默认：禁止文件/内容访问、禁止混合内容、开启安全浏览。
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            safeBrowsingEnabled = true
+            // 弹窗（如 OAuth）由 WebChromeClient 在同进程内处理，保证同一 Profile。
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mediaPlaybackRequiresUserGesture = true
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            // 第三方 Cookie 仅在本账号 Profile 内生效，Google 登录跳转需要。
+            setAcceptThirdPartyCookies(webView, true)
+        }
+        webView.isVerticalScrollBarEnabled = true
+        return webView
+    }
+}
