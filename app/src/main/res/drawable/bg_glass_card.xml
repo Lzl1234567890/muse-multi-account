@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Liquid Glass 近似：半透明渐变填充 + 高光描边。玻璃只用在浮动功能层（工具栏/抽屉/按钮），内容层不用。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="@color/glass_stroke_outer" />
+        </shape>
+    </item>
+    <item android:top="1dp" android:left="1dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient android:angle="270"
+                android:startColor="@color/glass_fill_top"
+                android:endColor="@color/glass_fill_bottom" />
+            <stroke android:width="1dp" android:color="@color/glass_stroke" />
+        </shape>
+    </item>
+    <!-- 顶部镜面高光 -->
+    <item android:top="1dp" android:left="24dp" android:right="24dp" android:height="1dp">
+        <shape android:shape="rectangle">
+            <gradient android:angle="0" android:startColor="#00FFFFFF"
+                android:centerColor="#B3FFFFFF" android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

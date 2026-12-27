@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 内容层背景：柔和多色渐变，让上方玻璃层有东西可透 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="315"
+                android:startColor="#DCEBFF" android:centerColor="#F2F2F7" android:endColor="#FFE9D6" />
+        </shape>
+    </item>
+</layer-list>
