@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 液态玻璃叠卡三点：三张半透明圆角卡叠放，前景卡上三点 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M30,78 L30,34 L42,34 L54,56 L66,34 L78,34 L78,78 L66,78 L66,52 L54,72 L42,52 L42,78 Z" />
+    <path android:fillColor="#4DFFFFFF"
+        android:pathData="M38,26 h34 a8,8 0 0 1 8,8 v34 a8,8 0 0 1 -8,8 h-34 a8,8 0 0 1 -8,-8 v-34 a8,8 0 0 1 8,-8 z" />
+    <path android:fillColor="#80FFFFFF"
+        android:pathData="M34,32 h34 a8,8 0 0 1 8,8 v34 a8,8 0 0 1 -8,8 h-34 a8,8 0 0 1 -8,-8 v-34 a8,8 0 0 1 8,-8 z" />
+    <path android:fillColor="#E6FFFFFF"
+        android:pathData="M30,38 h34 a8,8 0 0 1 8,8 v34 a8,8 0 0 1 -8,8 h-34 a8,8 0 0 1 -8,-8 v-34 a8,8 0 0 1 8,-8 z" />
+    <path android:fillColor="#007AFF"
+        android:pathData="M34,58 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#34C759"
+        android:pathData="M47,58 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FF9500"
+        android:pathData="M60,58 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
 </vector>

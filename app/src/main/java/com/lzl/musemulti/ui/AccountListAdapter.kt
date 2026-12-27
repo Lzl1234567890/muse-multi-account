@@ -1,6 +1,8 @@
 package com.lzl.musemulti.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -19,13 +21,24 @@ class AccountListAdapter(
         val view = convertView ?: LayoutInflater.from(context)
             .inflate(R.layout.item_account, parent, false)
         val account = getItem(position)!!
+        val isCurrent = account.id == currentId
         view.findViewById<TextView>(R.id.account_name).text = account.name
         view.findViewById<TextView>(R.id.account_meta).text =
-            if (account.id == currentId) "当前账号 · 长按删除" else "长按删除"
-        view.setBackgroundResource(
-            if (account.id == currentId) R.drawable.bg_account_selected
-            else android.R.color.transparent
+            if (isCurrent) "当前账号" else "点按切换"
+        val avatar = view.findViewById<TextView>(R.id.avatar)
+        avatar.text = account.name.trim().firstOrNull()?.uppercase() ?: "M"
+        avatar.backgroundTintList =
+            ColorStateList.valueOf(Color.parseColor(AVATAR_COLORS[account.slot % AVATAR_COLORS.size]))
+        view.findViewById<View>(R.id.check).visibility = if (isCurrent) View.VISIBLE else View.GONE
+        view.findViewById<View>(R.id.chevron).visibility = if (isCurrent) View.GONE else View.VISIBLE
+        view.findViewById<View>(R.id.row_card).setBackgroundResource(
+            if (isCurrent) R.drawable.bg_account_selected else android.R.color.transparent
         )
         return view
+    }
+
+    companion object {
+        // iOS 系统色轮换头像底色
+        private val AVATAR_COLORS = listOf("#007AFF", "#34C759", "#FF9500", "#AF52DE", "#FF2D55", "#5AC8FA", "#FFCC00", "#5856D6")
     }
 }

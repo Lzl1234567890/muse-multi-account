@@ -22,10 +22,16 @@ import android.webkit.WebView
 class MuseMultiApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // setDataDirectorySuffix 必须在任何 WebView 相关调用之前（包括
+        // setWebContentsDebuggingEnabled），否则 WebView 内部可能已按默认目录
+        // 初始化，之后再设后缀会抛异常导致账号进程闪退。顺序不可调换。
         val processName = getProcessName() // API 28+
         val suffix = processName.substringAfterLast(':', "")
         if (suffix.startsWith("acc")) {
             WebView.setDataDirectorySuffix(suffix)
         }
+        // 正式版关闭 WebView 调试（所有构建一律关）：debuggable 构建默认开启网页调试，
+        // 有设备调试权限的一方能查看/修改页面。登录态应用不需要它。
+        WebView.setWebContentsDebuggingEnabled(false)
     }
 }

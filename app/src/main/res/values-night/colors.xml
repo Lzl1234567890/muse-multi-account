@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- iOS 语义色（深色） -->
+    <color name="primary">#0A84FF</color>
+    <color name="primary_dark">#409CFF</color>
+    <color name="surface">#1C1C1E</color>
+    <color name="on_surface">#FFFFFF</color>
+    <color name="muted">#98989F</color>
+    <color name="selected">#330A84FF</color>
+    <color name="divider">#38383A</color>
+    <color name="glass_fill_top">#B82C2C2E</color>
+    <color name="glass_fill_bottom">#8C1C1C1E</color>
+    <color name="glass_stroke">#33FFFFFF</color>
+    <color name="glass_stroke_outer">#66000000</color>
+    <color name="input_fill">#2C2C2E</color>
+    <color name="dialog_bg">#1C1C1E</color>
+</resources>

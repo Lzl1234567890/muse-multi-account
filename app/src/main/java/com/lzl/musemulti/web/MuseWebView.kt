@@ -41,6 +41,8 @@ object MuseWebView {
             useWideViewPort = true
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = true
+            // 切后台/小窗时预渲染并保持页面状态，回来不白屏不重载。
+            offscreenPreRaster = true
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -48,6 +50,9 @@ object MuseWebView {
             setAcceptThirdPartyCookies(webView, true)
         }
         webView.isVerticalScrollBarEnabled = true
+        // 渲染进程保活：切到邮箱看验证码时系统优先不回收本页渲染进程，
+        // 页面状态（登录/验证码流程）回来还在。false = 不因不可见自动降级。
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         return webView
     }
 }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,21 +16,41 @@ android {
         // 这是本工程账号隔离方案的硬性下限（见 README 架构说明）。
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // 固定签名密钥：keystore.properties 存在时 debug/release 都用它，
+    // 保证以后覆盖安装不丢账号数据。该文件与密钥不进仓库（见 .gitignore）。
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("fixed") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
+        }
         release {
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // release 签名：不硬编码任何密码。按 README 说明用 keystore.properties 配置后，
-            // 在此取消注释 signingConfigs 并绑定；未配置时 assembleRelease 产出未签名包。
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
         }
     }
 

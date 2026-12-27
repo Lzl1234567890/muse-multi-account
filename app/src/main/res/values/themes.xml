@@ -1,10 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MuseMulti" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.MuseMulti" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
-        <item name="android:windowBackground">@color/surface</item>
-        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:windowBackground">@drawable/bg_gradient</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="alertDialogTheme">@style/Theme.MuseMulti.Dialog</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Theme.MuseMulti.Dialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.MuseMulti.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.MuseMulti.DialogButton</item>
+    </style>
+    <style name="Widget.MuseMulti.DialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/primary</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textAllCaps">false</item>
     </style>
     <style name="Theme.MuseMulti.Clearing" parent="Theme.MuseMulti">
         <item name="android:windowIsTranslucent">true</item>

@@ -21,7 +21,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -35,7 +34,6 @@ import androidx.drawerlayout.widget.DrawerLayout
 import com.lzl.musemulti.R
 import com.lzl.musemulti.data.Account
 import com.lzl.musemulti.data.AccountRepository
-import com.lzl.musemulti.data.NameValidator
 import com.lzl.musemulti.web.MuseWebView
 
 /**
@@ -79,10 +77,11 @@ abstract class AccountActivity : AppCompatActivity() {
 
         val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
         accounts = repository.list()
-        current = accounts.firstOrNull { it.id == accountId }
-            ?: accounts.firstOrNull { it.slot == slot }
+        // 必须 ID 与槽号同时对上：旧任务在槽位被删后复用给新账号时恢复，
+        // 只按槽号选会误开新账号的会话。ID 缺失或不匹配一律回主界面。
+        current = accounts.firstOrNull { it.id == accountId && it.slot == slot }
         if (current == null) {
-            // 账号已被删除（例如进程回收后从任务栈恢复）：回主界面，不误开空 Profile。
+            // 账号已被删除或槽位已复用（例如进程回收后从旧任务恢复）：回主界面，不误开他人 Profile。
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return
@@ -100,6 +99,8 @@ abstract class AccountActivity : AppCompatActivity() {
             webView.reload()
         }
         findViewById<View>(R.id.btn_add).setOnClickListener { showAddDialog() }
+        listOf(R.id.btn_menu, R.id.btn_home, R.id.btn_refresh, R.id.btn_add, R.id.btn_retry)
+            .forEach { GlassUi.pressScale(findViewById(it)) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -115,10 +116,16 @@ abstract class AccountActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState == null) {
-            webView.loadUrl(MuseWebView.HOME_URL)
+        // 保活：进程还在时 Activity 不重建、页面原样保留（见 onPause 不暂停 WebView）。
+        // 只有进程被系统回收后才走到这里：先恢复历史栈，失败则回到上次页面而非首页，
+        // 避免登录/验证码流程被打回起点。
+        if (savedInstanceState != null) {
+            // restoreState 后页面异步恢复，url 此刻可能为空，不能再叠加 loadUrl 冲掉恢复。
+            if (webView.restoreState(savedInstanceState) == null) {
+                webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
+            }
         } else {
-            webView.restoreState(savedInstanceState)
+            webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
         }
     }
 
@@ -144,51 +151,21 @@ abstract class AccountActivity : AppCompatActivity() {
         val cls = Class.forName("com.lzl.musemulti.ui.Acc${account.slot}Activity")
         startActivity(Intent(this, cls)
             .putExtra(EXTRA_ACCOUNT_ID, account.id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         // 当前账号进程保留在后台，系统内存不足时自行回收；登录态已落盘，回收不丢。
     }
 
-    private fun showAddDialog() {
-        val input = EditText(this).apply {
-            hint = "账号名称（仅本地区分）"
-            setSingleLine()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("添加账号")
-            .setView(input)
-            .setPositiveButton("添加") { _, _ ->
-                when (val r = NameValidator.validate(input.text.toString())) {
-                    is NameValidator.Result.Error ->
-                        Toast.makeText(this, r.message, Toast.LENGTH_SHORT).show()
-                    is NameValidator.Result.Ok -> {
-                        val created = repository.add(r.name)
-                        if (created == null) {
-                            Toast.makeText(this, "最多 ${Account.MAX_ACCOUNTS} 个账号", Toast.LENGTH_LONG).show()
-                        } else {
-                            refreshAccountList()
-                            openAccount(created)
-                        }
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
+    private fun showAddDialog() = Dialogs.showAdd(this, repository) { refreshAccountList(); openAccount(it) }
 
     private fun showDeleteDialog(account: Account) {
-        AlertDialog.Builder(this)
-            .setTitle("删除账号「${account.name}」？")
-            .setMessage("将清除该账号在本机保存的登录态和全部 Web 数据，其他账号不受影响。此操作不可恢复。")
-            .setPositiveButton("删除") { _, _ ->
-                // 清除必须在该账号自己的进程里做（CookieManager 是进程级的）。
-                val cls = Class.forName("com.lzl.musemulti.ui.Clear${account.slot}Activity")
-                startActivity(Intent(this, cls)
-                    .putExtra(EXTRA_ACCOUNT_ID, account.id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                if (account.id == current?.id) finish()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        Dialogs.showDelete(this, account) {
+            // 清除必须在该账号自己的进程里做（CookieManager 是进程级的）。
+            val cls = Class.forName("com.lzl.musemulti.ui.Clear${account.slot}Activity")
+            startActivity(Intent(this, cls)
+                .putExtra(EXTRA_ACCOUNT_ID, account.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            if (account.id == current?.id) finish()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -222,6 +199,7 @@ abstract class AccountActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush() // 登录态及时落盘，进程被杀不丢
+                saveLastUrl(url)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -229,6 +207,17 @@ abstract class AccountActivity : AppCompatActivity() {
                     progress.visibility = View.GONE
                     errorView.visibility = View.VISIBLE
                 }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                // 渲染进程被系统回收：重建 WebView 并回到上次页面，登录态在磁盘上不丢，
+                // 返回 true 阻止系统直接杀掉整个 App 进程。
+                val container = findViewById<android.widget.FrameLayout>(R.id.web_container)
+                container.removeView(view)
+                view.destroy()
+                setupWebView()
+                webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
+                return true
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -292,13 +281,14 @@ abstract class AccountActivity : AppCompatActivity() {
         }
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             runCatching {
-                val request = DownloadManager.Request(Uri.parse(url)).apply {
+                val uri = Uri.parse(url)
+                // 只下载 http/https；不手工附带 Cookie：系统下载器会把请求头
+                // 存入下载数据库并在重定向时原样重发，跨域跳转会把登录凭据
+                // 带给其他域名。需鉴权的文件请用网站给的短期下载链接。
+                require(uri.scheme == "https" || uri.scheme == "http") { "不支持的下载地址" }
+                val request = DownloadManager.Request(uri).apply {
                     setMimeType(mimeType)
                     addRequestHeader("User-Agent", userAgent)
-                    // 下载请求带上本 Profile 的 Cookie，否则需登录的文件会失败。
-                    CookieManager.getInstance().getCookie(url)?.let {
-                        addRequestHeader("Cookie", it)
-                    }
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     setDestinationInExternalPublicDir(
                         Environment.DIRECTORY_DOWNLOADS,
@@ -315,17 +305,46 @@ abstract class AccountActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized) webView.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+            webView.resumeTimers()
+        }
         if (::accountList.isInitialized) refreshAccountList()
     }
 
     override fun onPause() {
+        // 关键保活：切后台（去邮箱看验证码）时不调用 webView.onPause()/pauseTimers()，
+        // 页面 JS、倒计时和登录流程继续跑，回来原样继续，不重载、不掉流程。
+        // 只把 Cookie 落盘并记下当前页，防进程被系统回收后无处恢复。
         if (::webView.isInitialized) {
-            webView.onPause()
             CookieManager.getInstance().flush()
+            saveLastUrl(webView.url)
         }
         super.onPause()
     }
+
+    override fun onTrimMemory(level: Int) {
+        // 不清缓存、不销毁 WebView：内存紧张时宁可让系统回收整个进程，
+        // 也不主动把页面状态弄丢。
+        super.onTrimMemory(level)
+    }
+
+    private fun saveLastUrl(url: String?) {
+        // 只记 muse.ai 的路径（不存 query，避免把验证码/令牌类参数落盘）。
+        val uri = url?.let { Uri.parse(it) } ?: return
+        if (uri.scheme != "https") return
+        val host = uri.host ?: return
+        val authHost = host == "muse.ai" || host.endsWith(".muse.ai") ||
+            host == "accounts.google.com" || host.startsWith("auth.") ||
+            host.startsWith("login.") || host.contains(".auth.")
+        if (!authHost) return
+        val clean = "https://$host${uri.path ?: "/"}"
+        // 按槽位拆分文件存储（AccountState），多进程互不覆盖。
+        com.lzl.musemulti.data.AccountState.saveLastUrl(this, slot, clean)
+    }
+
+    private fun lastUrl(): String? =
+        com.lzl.musemulti.data.AccountState.lastUrl(this, slot)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

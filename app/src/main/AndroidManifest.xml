@@ -20,6 +20,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -39,8 +40,8 @@
             android:process=":acc0"
             android:taskAffinity="com.lzl.musemulti.acc0"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear0Activity"
@@ -48,7 +49,6 @@
             android:process=":acc0"
             android:taskAffinity="com.lzl.musemulti.acc0"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc1Activity"
@@ -56,8 +56,8 @@
             android:process=":acc1"
             android:taskAffinity="com.lzl.musemulti.acc1"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear1Activity"
@@ -65,7 +65,6 @@
             android:process=":acc1"
             android:taskAffinity="com.lzl.musemulti.acc1"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc2Activity"
@@ -73,8 +72,8 @@
             android:process=":acc2"
             android:taskAffinity="com.lzl.musemulti.acc2"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear2Activity"
@@ -82,7 +81,6 @@
             android:process=":acc2"
             android:taskAffinity="com.lzl.musemulti.acc2"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc3Activity"
@@ -90,8 +88,8 @@
             android:process=":acc3"
             android:taskAffinity="com.lzl.musemulti.acc3"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear3Activity"
@@ -99,7 +97,6 @@
             android:process=":acc3"
             android:taskAffinity="com.lzl.musemulti.acc3"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc4Activity"
@@ -107,8 +104,8 @@
             android:process=":acc4"
             android:taskAffinity="com.lzl.musemulti.acc4"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear4Activity"
@@ -116,7 +113,6 @@
             android:process=":acc4"
             android:taskAffinity="com.lzl.musemulti.acc4"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc5Activity"
@@ -124,8 +120,8 @@
             android:process=":acc5"
             android:taskAffinity="com.lzl.musemulti.acc5"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear5Activity"
@@ -133,7 +129,6 @@
             android:process=":acc5"
             android:taskAffinity="com.lzl.musemulti.acc5"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc6Activity"
@@ -141,8 +136,8 @@
             android:process=":acc6"
             android:taskAffinity="com.lzl.musemulti.acc6"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear6Activity"
@@ -150,7 +145,6 @@
             android:process=":acc6"
             android:taskAffinity="com.lzl.musemulti.acc6"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc7Activity"
@@ -158,8 +152,8 @@
             android:process=":acc7"
             android:taskAffinity="com.lzl.musemulti.acc7"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear7Activity"
@@ -167,7 +161,6 @@
             android:process=":acc7"
             android:taskAffinity="com.lzl.musemulti.acc7"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc8Activity"
@@ -175,8 +168,8 @@
             android:process=":acc8"
             android:taskAffinity="com.lzl.musemulti.acc8"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear8Activity"
@@ -184,7 +177,6 @@
             android:process=":acc8"
             android:taskAffinity="com.lzl.musemulti.acc8"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc9Activity"
@@ -192,8 +184,8 @@
             android:process=":acc9"
             android:taskAffinity="com.lzl.musemulti.acc9"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear9Activity"
@@ -201,7 +193,6 @@
             android:process=":acc9"
             android:taskAffinity="com.lzl.musemulti.acc9"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc10Activity"
@@ -209,8 +200,8 @@
             android:process=":acc10"
             android:taskAffinity="com.lzl.musemulti.acc10"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear10Activity"
@@ -218,7 +209,6 @@
             android:process=":acc10"
             android:taskAffinity="com.lzl.musemulti.acc10"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
         <activity
             android:name=".ui.Acc11Activity"
@@ -226,8 +216,8 @@
             android:process=":acc11"
             android:taskAffinity="com.lzl.musemulti.acc11"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.Clear11Activity"
@@ -235,7 +225,6 @@
             android:process=":acc11"
             android:taskAffinity="com.lzl.musemulti.acc11"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.MuseMulti.Clearing" />
     </application>
 </manifest>
