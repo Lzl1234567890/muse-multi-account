@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/drawer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:id="@+id/web_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingTop="84dp">
+            <LinearLayout
+                android:id="@+id/error_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:padding="32dp"
+                android:visibility="gone">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="页面加载失败"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/on_surface" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="检查网络或梯子后重试，登录态不会丢"
+                    android:textSize="15sp"
+                    android:textColor="@color/muted" />
+                <TextView
+                    android:id="@+id/btn_retry"
+                    android:layout_width="160dp"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="20dp"
+                    android:gravity="center"
+                    android:text="重试"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:background="@drawable/bg_primary_pill"
+                    android:foreground="?android:attr/selectableItemBackgroundBorderless" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 浮动液态玻璃工具栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="8dp"
+            android:background="@drawable/bg_glass_bar"
+            android:elevation="8dp">
+            <TextView
+                android:id="@+id/btn_menu"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:text="☰"
+                android:textSize="18sp"
+                android:textColor="@color/on_surface"
+                android:background="@drawable/bg_glass_circle"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="账号列表" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="10dp"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/on_surface"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="muse.ai"
+                    android:textSize="12sp"
+                    android:textColor="@color/muted" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/btn_home"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:text="⌂"
+                android:textSize="20sp"
+                android:textColor="@color/on_surface"
+                android:background="@drawable/bg_glass_circle"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="主页" />
+            <TextView
+                android:id="@+id/btn_refresh"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:text="↻"
+                android:textSize="20sp"
+                android:textColor="@color/on_surface"
+                android:background="@drawable/bg_glass_circle"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="刷新" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginHorizontal="28dp"
+            android:layout_marginTop="76dp"
+            android:max="100"
+            android:progressTint="@color/primary"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 抽屉：玻璃面板 -->
+    <LinearLayout
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="36dp"
+        android:paddingBottom="20dp"
+        android:background="@drawable/bg_glass_drawer"
+        android:elevation="12dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="账号"
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:letterSpacing="-0.02"
+            android:textColor="@color/on_surface" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="点按切换 · 长按删除"
+            android:textSize="13sp"
+            android:textColor="@color/muted" />
+        <ListView
+            android:id="@+id/account_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="16dp"
+            android:divider="@drawable/divider_inset"
+            android:dividerHeight="1dp"
+            android:overScrollMode="never" />
+        <TextView
+            android:id="@+id/btn_add"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:gravity="center"
+            android:text="＋  添加账号"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/bg_primary_pill"
+            android:foreground="?android:attr/selectableItemBackgroundBorderless"
+            android:elevation="4dp" />
+    </LinearLayout>
+</androidx.drawerlayout.widget.DrawerLayout>
