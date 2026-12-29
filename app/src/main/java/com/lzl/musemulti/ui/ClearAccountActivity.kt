@@ -10,6 +10,7 @@ import android.webkit.WebStorage
 import androidx.appcompat.app.AppCompatActivity
 import com.lzl.musemulti.data.AccountRepository
 import com.lzl.musemulti.data.AccountState
+import com.lzl.musemulti.data.SlotOwner
 import com.lzl.musemulti.web.MuseWebView
 import java.io.File
 
@@ -41,6 +42,12 @@ abstract class ClearAccountActivity : AppCompatActivity() {
             finishToMain(deletedName = null, failedName = null)
             return
         }
+        // 清理前独立交叉校验槽位归属标记（GPT 审查 01）：索引槽号与标记
+        // 对不上时绝不进入清理分支，保留全部数据回主界面暂停处理。
+        if (!SlotOwner.verify(this, account)) {
+            finishToMain(deletedName = null, failedName = account.name)
+            return
+        }
 
         // 先用官方 API 清：WebStorage（LocalStorage/IndexedDB 等）、缓存。
         val webView = MuseWebView.create(this)
@@ -48,7 +55,6 @@ abstract class ClearAccountActivity : AppCompatActivity() {
         webView.clearHistory()
         webView.clearFormData()
         webView.clearSslPreferences()
-        WebStorage.getInstance().deleteAllData()
         webView.destroy()
 
         // Cookie 清除是异步的：等回调确认完成，超时则按失败处理（不释放槽位）。
@@ -71,15 +77,19 @@ abstract class ClearAccountActivity : AppCompatActivity() {
         cookieDone: Boolean
     ) {
         if (finished) return
-        // 物理删除该槽位的 WebView 数据目录，并验证删除结果。
-        val dataDirFile = File(dataDir, "app_webview_acc$slot")
-        val dirGone = deleteAndVerify(dataDirFile)
-        // 共享缓存目录只做尽力清理，不作为释放槽位的判据（不含登录态）。
-        deleteAndVerify(File(cacheDir, "WebView"))
-        deleteAndVerify(File(codeCacheDir, "WebView"))
+        // 删除超时或仍有 Cookie：停止进一步目录清理与槽位释放，保留账号防串号。
+        if (!cookieDone || CookieManager.getInstance().hasCookies()) {
+            finishToMain(deletedName = null, failedName = accountName)
+            return
+        }
+        WebStorage.getInstance().deleteAllData()
+        // 只清本槽位缓存目录，绝不删共享 WebView 目录。
+        val cacheGone = deleteAndVerify(File(cacheDir, "webview_acc$slot"))
+        // 先同步清恢复地址并核验，再删账号记录。
+        val stateGone = AccountState.clearSlot(this, slot)
+        val dirGone = deleteAndVerify(File(dataDir, "app_webview_acc$slot"))
 
-        if (cookieDone && dirGone && repository.remove(accountId)) {
-            AccountState.clearSlot(this, slot)
+        if (cacheGone && stateGone && dirGone && repository.remove(accountId)) {
             finishToMain(deletedName = accountName, failedName = null)
         } else {
             // 清除未验证通过：保留账号与槽位，提示重试，防新账号串旧会话。

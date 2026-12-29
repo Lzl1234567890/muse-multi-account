@@ -34,6 +34,8 @@ import androidx.drawerlayout.widget.DrawerLayout
 import com.lzl.musemulti.R
 import com.lzl.musemulti.data.Account
 import com.lzl.musemulti.data.AccountRepository
+import com.lzl.musemulti.data.ExternalUrlPolicy
+import com.lzl.musemulti.data.SlotOwner
 import com.lzl.musemulti.web.MuseWebView
 
 /**
@@ -56,6 +58,9 @@ abstract class AccountActivity : AppCompatActivity() {
     private var accounts: List<Account> = emptyList()
     private var current: Account? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var popupDialog: AlertDialog? = null
+    private var popupView: WebView? = null
+    private var commanderDone = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -68,6 +73,14 @@ abstract class AccountActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_account)
+        findViewById<TextView>(R.id.error_title).text = L.t("页面加载失败", "Page failed to load")
+        findViewById<TextView>(R.id.error_desc).text =
+            L.t("检查网络或梯子后重试，登录态不会丢", "Check your network or proxy and retry — your login is safe")
+        findViewById<TextView>(R.id.btn_retry).text = L.t("重试", "Retry")
+        findViewById<TextView>(R.id.drawer_title).text = L.t("账号", "Accounts")
+        findViewById<TextView>(R.id.drawer_subtitle).text =
+            L.t("点按切换 · 长按删除", "Tap to switch · Long-press to delete")
+        findViewById<TextView>(R.id.btn_add).text = L.t("＋  添加账号", "＋  Add account")
         repository = AccountRepository(this)
         drawer = findViewById(R.id.drawer)
         progress = findViewById(R.id.progress)
@@ -76,7 +89,13 @@ abstract class AccountActivity : AppCompatActivity() {
         accountList = findViewById(R.id.account_list)
 
         val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
-        accounts = repository.list()
+        accounts = when (val listed = repository.listResult()) {
+            is AccountRepository.ListResult.Ok -> listed.accounts
+            is AccountRepository.ListResult.Error -> {
+                Toast.makeText(this, listed.message, Toast.LENGTH_LONG).show()
+                emptyList()
+            }
+        }
         // 必须 ID 与槽号同时对上：旧任务在槽位被删后复用给新账号时恢复，
         // 只按槽号选会误开新账号的会话。ID 缺失或不匹配一律回主界面。
         current = accounts.firstOrNull { it.id == accountId && it.slot == slot }
@@ -86,10 +105,27 @@ abstract class AccountActivity : AppCompatActivity() {
             finish()
             return
         }
-        repository.touch(current!!.id)
+        // 打开/恢复 WebView 前独立交叉校验槽位归属标记（GPT 审查 01）：
+        // 索引槽号与标记对不上时绝不打开该槽 Cookie 目录，回主界面暂停处理。
+        if (!SlotOwner.verify(this, current!!)) {
+            Toast.makeText(
+                this, L.t("账号归属校验失败，已暂停打开以防串号。请勿卸载或清除应用数据。", "Ownership check failed; opening paused to prevent mix-ups. Do not uninstall or clear app data."),
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+            return
+        }
+        if (!repository.touch(current!!.id)) {
+            Toast.makeText(this, L.t("保存最近使用时间失败", "Failed to save last-used time"), Toast.LENGTH_SHORT).show()
+        }
         titleView.text = current!!.name
-
+        Features.applyProxy(current!!.proxy)
         setupWebView()
+        if (intent.getBooleanExtra(EXTRA_CLEAR_CACHE, false)) {
+            webView.clearCache(true)
+            Toast.makeText(this, L.t("已清理「${current!!.name}」的缓存（登录态保留）", "Cleared cache for \"${current!!.name}\" (login kept)"), Toast.LENGTH_LONG).show()
+        }
         setupDrawer()
         findViewById<View>(R.id.btn_menu).setOnClickListener { drawer.openDrawer(GravityCompat.START) }
         findViewById<View>(R.id.btn_refresh).setOnClickListener { webView.reload() }
@@ -101,6 +137,24 @@ abstract class AccountActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_add).setOnClickListener { showAddDialog() }
         listOf(R.id.btn_menu, R.id.btn_home, R.id.btn_refresh, R.id.btn_add, R.id.btn_retry)
             .forEach { GlassUi.pressScale(findViewById(it)) }
+
+        // 底部导航（磨砂透镜）：横拖透镜放大镜下图标，松手吸附到入口后触发。
+        findViewById<FrostedLensNavView>(R.id.bottom_nav).apply {
+            items = listOf(
+                FrostedLensNavView.Item("☰", L.t("账号", "Accounts")),
+                FrostedLensNavView.Item("⌂", L.t("主页", "Home")),
+                FrostedLensNavView.Item("↻", L.t("刷新", "Refresh")),
+                FrostedLensNavView.Item("＋", L.t("添加", "Add"))
+            )
+            onItemSelected = { index ->
+                when (index) {
+                    0 -> drawer.openDrawer(GravityCompat.START)
+                    1 -> webView.loadUrl(MuseWebView.HOME_URL)
+                    2 -> webView.reload()
+                    3 -> showAddDialog()
+                }
+            }
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -168,28 +222,36 @@ abstract class AccountActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 导航策略（GPT 审查 04）：http/https 与内部 scheme 留在本 Profile；
+     * 跳外部应用只允许用户在主框架主动点出的必要协议（tel/mailto/sms/geo），
+     * 子框架、无手势跳转与 intent/file/content/javascript 等一律拦截。
+     * 主窗口与登录弹窗共用同一策略。
+     */
+    private fun handleOverrideUrl(request: WebResourceRequest): Boolean {
+        val url = request.url
+        return when (url.scheme?.lowercase()) {
+            "http", "https", "about", "data", "blob" -> false
+            else -> {
+                if (ExternalUrlPolicy.isAllowed(
+                        url.scheme, request.isForMainFrame, request.hasGesture()
+                    )
+                ) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                }
+                true
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         webView = MuseWebView.create(this)
         // 插到最底层，错误提示层（布局中已声明）保持在上层可点击。
         findViewById<android.widget.FrameLayout>(R.id.web_container).addView(webView, 0)
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url
-                return when (url.scheme?.lowercase()) {
-                    "http", "https" -> false // 站内与 OAuth 跳转留在本 Profile
-                    "about", "data", "blob" -> false
-                    else -> {
-                        // 外部 App 链接（tel:/mailto:/intent: 等）交给系统；危险 scheme 直接拦截。
-                        if (url.scheme in listOf("file", "content", "javascript")) {
-                            true
-                        } else {
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
-                            true
-                        }
-                    }
-                }
-            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                handleOverrideUrl(request)
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
@@ -200,6 +262,7 @@ abstract class AccountActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush() // 登录态及时落盘，进程被杀不丢
                 saveLastUrl(url)
+                maybeRunCommander()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -222,7 +285,7 @@ abstract class AccountActivity : AppCompatActivity() {
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel() // 绝不忽略 SSL 错误继续加载
-                Toast.makeText(this@AccountActivity, "证书校验失败，已停止加载", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@AccountActivity, L.t("证书校验失败，已停止加载", "Certificate check failed; loading stopped"), Toast.LENGTH_LONG).show()
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -250,23 +313,78 @@ abstract class AccountActivity : AppCompatActivity() {
             override fun onCreateWindow(
                 view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message
             ): Boolean {
+                // 无用户手势的脚本开窗默认拒绝（GPT 审查 04），
+                // 只放行用户主动点出的登录/OAuth 弹窗。
+                if (!isUserGesture) return false
                 // 弹窗 WebView 与主 WebView 同进程，共享本账号 Profile。
+                // 统一经 closePopup(实例) 移除释放：每个回调只关自己所属的
+                // 窗口，旧窗口迟到的 onDismiss 不会误关新窗口（GPT 审查 03）。
+                closePopup()
                 val popup = MuseWebView.create(this@AccountActivity)
-                val dialog = AlertDialog.Builder(this@AccountActivity)
+                lateinit var dialog: AlertDialog
+                dialog = AlertDialog.Builder(this@AccountActivity)
                     .setView(popup)
-                    .setNegativeButton("关闭") { _, _ -> popup.destroy() }
+                    .setNegativeButton(L.t("关闭", "Close")) { _, _ -> closePopup(dialog, popup) }
                     .create()
+                popupDialog = dialog
+                popupView = popup
+                dialog.setOnDismissListener { closePopup(dialog, popup) }
                 popup.webChromeClient = object : WebChromeClient() {
                     override fun onCloseWindow(window: WebView) {
-                        dialog.dismiss()
-                        window.destroy()
+                        if (window === popup) closePopup(dialog, popup)
+                    }
+
+                    // 弹窗内不再嵌套开窗，避免窗口链失控。
+                    override fun onCreateWindow(
+                        view: WebView, isDialog: Boolean,
+                        isUserGesture: Boolean, resultMsg: Message
+                    ): Boolean = false
+
+                    override fun onPermissionRequest(request: PermissionRequest) {
+                        request.deny()
+                    }
+
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String, callback: GeolocationPermissions.Callback
+                    ) {
+                        callback.invoke(origin, false, false)
                     }
                 }
-                popup.webViewClient = WebViewClient()
-                dialog.show()
-                (resultMsg.obj as WebView.WebViewTransport).webView = popup
-                resultMsg.sendToTarget()
-                return true
+                popup.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView, request: WebResourceRequest
+                    ): Boolean = handleOverrideUrl(request)
+
+                    override fun onReceivedSslError(
+                        view: WebView, handler: SslErrorHandler, error: SslError
+                    ) {
+                        handler.cancel() // 弹窗同样绝不忽略 SSL 错误
+                        Toast.makeText(
+                            this@AccountActivity, L.t("证书校验失败，已停止加载", "Certificate check failed; loading stopped"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView, detail: android.webkit.RenderProcessGoneDetail
+                    ): Boolean {
+                        if (view === popup) closePopup(dialog, popup)
+                        Toast.makeText(
+                            this@AccountActivity, L.t("登录窗口已中断，请重新打开验证。", "Sign-in window interrupted. Please reopen to verify."),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return true
+                    }
+                }
+                return runCatching {
+                    dialog.show()
+                    (resultMsg.obj as WebView.WebViewTransport).webView = popup
+                    resultMsg.sendToTarget()
+                    true
+                }.getOrElse {
+                    closePopup(dialog, popup)
+                    false
+                }
             }
 
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -285,7 +403,7 @@ abstract class AccountActivity : AppCompatActivity() {
                 // 只下载 http/https；不手工附带 Cookie：系统下载器会把请求头
                 // 存入下载数据库并在重定向时原样重发，跨域跳转会把登录凭据
                 // 带给其他域名。需鉴权的文件请用网站给的短期下载链接。
-                require(uri.scheme == "https" || uri.scheme == "http") { "不支持的下载地址" }
+                require(uri.scheme == "https" || uri.scheme == "http") { L.t("不支持的下载地址", "Unsupported download address") }
                 val request = DownloadManager.Request(uri).apply {
                     setMimeType(mimeType)
                     addRequestHeader("User-Agent", userAgent)
@@ -296,9 +414,9 @@ abstract class AccountActivity : AppCompatActivity() {
                     )
                 }
                 (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                Toast.makeText(this, "已开始下载", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, L.t("已开始下载", "Download started"), Toast.LENGTH_SHORT).show()
             }.onFailure {
-                Toast.makeText(this, "下载失败", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, L.t("下载失败", "Download failed"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -329,29 +447,137 @@ abstract class AccountActivity : AppCompatActivity() {
         super.onTrimMemory(level)
     }
 
+    /** 指挥官模式执行端：页面加载后自动填入指令并发送，然后跳下一个账号。 */
+    private fun maybeRunCommander() {
+        if (commanderDone) return
+        val command = intent.getStringExtra(EXTRA_COMMANDER_COMMAND) ?: return
+        commanderDone = true
+        val idx = intent.getIntExtra(EXTRA_COMMANDER_INDEX, 1)
+        val total = intent.getIntExtra(EXTRA_COMMANDER_TOTAL, 1)
+        Toast.makeText(this, L.t("指挥官进度 $idx/$total：正在发送给「${current?.name}」", "Commander $idx/$total: sending to \"${current?.name}\""), Toast.LENGTH_SHORT).show()
+        val escaped = org.json.JSONObject.quote(command)
+        val js = """
+            (function(){
+              var text = $escaped;
+              var el = document.querySelector('textarea') ||
+                document.querySelector('[contenteditable="true"]') ||
+                document.querySelector('input[type="text"]');
+              if(!el) return 'no-input';
+              el.focus();
+              if(el.tagName==='TEXTAREA' || el.tagName==='INPUT'){
+                var setter = Object.getOwnPropertyDescriptor(
+                  el.tagName==='TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+                  'value').set;
+                setter.call(el, text);
+              } else {
+                document.execCommand('selectAll', false, null);
+                document.execCommand('insertText', false, text);
+              }
+              el.dispatchEvent(new Event('input', {bubbles:true}));
+              el.dispatchEvent(new Event('change', {bubbles:true}));
+              return 'filled';
+            })()
+        """.trimIndent()
+        webView.postDelayed({
+            webView.evaluateJavascript(js) {
+                webView.postDelayed({
+                    val clickJs = """
+                        (function(){
+                          var btns = Array.from(document.querySelectorAll('button'));
+                          var btn = btns.find(function(b){
+                            var t = (b.getAttribute('aria-label')||'') + (b.textContent||'');
+                            return /send|发送/i.test(t) && !b.disabled;
+                          }) || document.querySelector('button[type="submit"]:not([disabled])');
+                          if(btn){ btn.click(); return 'sent'; }
+                          return 'no-button';
+                        })()
+                    """.trimIndent()
+                    webView.evaluateJavascript(clickJs) { result ->
+                        Toast.makeText(
+                            this,
+                            if (result?.contains("sent") == true) L.t("指挥官进度 $idx/$total：已发送给「${current?.name}」", "Commander $idx/$total: sent to \"${current?.name}\"")
+                            else L.t("指挥官进度 $idx/$total：「${current?.name}」没找到发送按钮，请手动发送", "Commander $idx/$total: no send button found for \"${current?.name}\", please send manually"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        webView.postDelayed({ nextCommander() }, 1800)
+                    }
+                }, 900)
+            }
+        }, 2200)
+    }
+
+    private fun nextCommander() {
+        val idx = intent.getIntExtra(EXTRA_COMMANDER_INDEX, 1)
+        val total = intent.getIntExtra(EXTRA_COMMANDER_TOTAL, 1)
+        val queueJson = intent.getStringExtra(EXTRA_COMMANDER_QUEUE_JSON)
+        val queue = runCatching { org.json.JSONArray(queueJson ?: "[]") }
+            .getOrDefault(org.json.JSONArray())
+        if (queue.length() == 0) {
+            Toast.makeText(this, L.t("指挥官：全部 $total 段派活完成", "Commander: all $total parts sent"), Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            return
+        }
+        val next = queue.getJSONObject(0)
+        val rest = org.json.JSONArray()
+        for (i in 1 until queue.length()) rest.put(queue.getJSONObject(i))
+        val slot = next.optInt("slot", -1); if (slot < 0) return
+        val cls = Class.forName("com.lzl.musemulti.ui.Acc${slot}Activity")
+        Toast.makeText(this, L.t("指挥官进度 ${idx + 1}/$total：下一段发给「${next.optString("name")}」", "Commander ${idx + 1}/$total: next part goes to \"${next.optString("name")}\""), Toast.LENGTH_SHORT).show()
+        startActivity(Intent(this, cls)
+            .putExtra(EXTRA_ACCOUNT_ID, next.optString("id"))
+            .putExtra(EXTRA_COMMANDER_COMMAND, next.optString("prompt"))
+            .putExtra(EXTRA_COMMANDER_QUEUE_JSON, rest.toString())
+            .putExtra(EXTRA_COMMANDER_INDEX, idx + 1)
+            .putExtra(EXTRA_COMMANDER_TOTAL, total)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+    }
+
     private fun saveLastUrl(url: String?) {
         // 只记 muse.ai 的路径（不存 query，避免把验证码/令牌类参数落盘）。
         val uri = url?.let { Uri.parse(it) } ?: return
         if (uri.scheme != "https") return
-        val host = uri.host ?: return
-        val authHost = host == "muse.ai" || host.endsWith(".muse.ai") ||
-            host == "accounts.google.com" || host.startsWith("auth.") ||
-            host.startsWith("login.") || host.contains(".auth.")
-        if (!authHost) return
-        val clean = "https://$host${uri.path ?: "/"}"
-        // 按槽位拆分文件存储（AccountState），多进程互不覆盖。
-        com.lzl.musemulti.data.AccountState.saveLastUrl(this, slot, clean)
+        val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return
+        // 备用地址只保留 Muse 主域/子域（第三方登录页不落盘冷启动重开），
+        // 读写核对账号 ID，槽位复用不串到旧账号页面。
+        if (host != "muse.ai" && !host.endsWith(".muse.ai")) return
+        // 用 encodedPath：uri.path 会把 %3F/%23 解码成 ?/#，
+        // 可能把路径里编码的参数变成 query 落盘。
+        val clean = "https://$host${uri.encodedPath ?: "/"}"
+        val id = current?.id ?: return
+        com.lzl.musemulti.data.AccountState.saveLastUrl(this, slot, id, clean)
     }
 
     private fun lastUrl(): String? =
-        com.lzl.musemulti.data.AccountState.lastUrl(this, slot)
+        current?.id?.let { com.lzl.musemulti.data.AccountState.lastUrl(this, slot, it) }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::webView.isInitialized) webView.saveState(outState)
     }
 
+    /**
+     * 关闭当前弹窗；传入期望实例时只关该实例（GPT 审查 03）：
+     * 旧窗口迟到的 onDismiss/onCloseWindow 发现当前已是新窗口就直接返回，
+     * 不会把新登录窗口一起关掉。先清字段再 dismiss，防回调重入。
+     */
+    private fun closePopup(
+        expectedDialog: AlertDialog? = null,
+        expectedView: WebView? = null
+    ) {
+        if (expectedDialog != null && popupDialog !== expectedDialog) return
+        if (expectedView != null && popupView !== expectedView) return
+        val popup = popupView ?: run { popupDialog = null; return }
+        popupView = null
+        val dialog = popupDialog
+        popupDialog = null
+        (popup.parent as? android.view.ViewGroup)?.removeView(popup)
+        if (dialog?.isShowing == true) dialog.dismiss()
+        popup.destroy()
+    }
+
     override fun onDestroy() {
+        closePopup()
         if (::webView.isInitialized) {
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.destroy()
@@ -361,5 +587,11 @@ abstract class AccountActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ACCOUNT_ID = "account_id"
+        const val EXTRA_COMMANDER_COMMAND = "commander_command"
+        const val EXTRA_COMMANDER_QUEUE = "commander_queue"
+        const val EXTRA_COMMANDER_QUEUE_JSON = "commander_queue_json"
+        const val EXTRA_COMMANDER_INDEX = "commander_index"
+        const val EXTRA_COMMANDER_TOTAL = "commander_total"
+        const val EXTRA_CLEAR_CACHE = "clear_cache"
     }
 }

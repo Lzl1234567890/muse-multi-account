@@ -1,5 +1,6 @@
 package com.lzl.musemulti.data
 
+import com.lzl.musemulti.ui.L
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -24,10 +25,10 @@ class AccountRepository(context: Context) {
 
     fun listResult(): ListResult {
         val result = resolver.call(uri, AccountProvider.METHOD_LIST, null, null)
-            ?: return ListResult.Error("账号服务无响应")
+            ?: return ListResult.Error(L.t("账号服务无响应", "Account service not responding"))
         result.getString(AccountProvider.KEY_ERROR)?.let { return ListResult.Error(it) }
         val json = result.getString(AccountProvider.KEY_JSON)
-            ?: return ListResult.Error("账号服务无响应")
+            ?: return ListResult.Error(L.t("账号服务无响应", "Account service not responding"))
         val arr = JSONArray(json)
         return ListResult.Ok(List(arr.length()) { Account.fromJson(arr.getJSONObject(it)) })
     }
@@ -37,10 +38,10 @@ class AccountRepository(context: Context) {
     fun addResult(name: String): AddResult {
         val extras = Bundle().apply { putString(AccountProvider.KEY_NAME, name) }
         val result = resolver.call(uri, AccountProvider.METHOD_ADD, null, extras)
-            ?: return AddResult.Error("账号服务无响应")
+            ?: return AddResult.Error(L.t("账号服务无响应", "Account service not responding"))
         result.getString(AccountProvider.KEY_ERROR)?.let { return AddResult.Error(it) }
         val json = result.getString(AccountProvider.KEY_JSON)
-            ?: return AddResult.Error("账号服务无响应")
+            ?: return AddResult.Error(L.t("账号服务无响应", "Account service not responding"))
         return AddResult.Ok(Account.fromJson(JSONObject(json)))
     }
 
@@ -54,8 +55,27 @@ class AccountRepository(context: Context) {
         return result.getBoolean(AccountProvider.KEY_OK, false)
     }
 
-    fun touch(id: String) {
+    fun update(id: String, note: String? = null, pinned: Boolean? = null,
+               quota: String? = null, quotaReset: String? = null, proxy: String? = null): Boolean {
+        val extras = Bundle().apply {
+            putString(AccountProvider.KEY_ID, id)
+            note?.let { putString(AccountProvider.KEY_NOTE, it) }
+            pinned?.let { putBoolean(AccountProvider.KEY_PINNED, it) }
+            quota?.let { putString(AccountProvider.KEY_QUOTA, it) }
+            quotaReset?.let { putString(AccountProvider.KEY_QUOTA_RESET, it) }
+            proxy?.let { putString(AccountProvider.KEY_PROXY, it) }
+        }
+        val result = resolver.call(uri, AccountProvider.METHOD_UPDATE, null, extras) ?: return false
+        return result.getString(AccountProvider.KEY_ERROR) == null &&
+            result.getBoolean(AccountProvider.KEY_OK, false)
+    }
+
+    /** 更新最近使用时间；返回是否保存成功，失败必须让调用方知道。 */
+    fun touch(id: String): Boolean {
         val extras = Bundle().apply { putString(AccountProvider.KEY_ID, id) }
-        resolver.call(uri, AccountProvider.METHOD_TOUCH, null, extras)
+        val result = resolver.call(uri, AccountProvider.METHOD_TOUCH, null, extras)
+            ?: return false
+        return result.getString(AccountProvider.KEY_ERROR) == null &&
+            result.getBoolean(AccountProvider.KEY_OK, false)
     }
 }

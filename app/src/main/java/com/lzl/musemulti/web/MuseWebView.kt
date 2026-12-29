@@ -35,7 +35,9 @@ object MuseWebView {
             safeBrowsingEnabled = true
             // 弹窗（如 OAuth）由 WebChromeClient 在同进程内处理，保证同一 Profile。
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = true
+            // 脚本自动开窗关闭：只有用户手势触发的 window.open 才走
+            // onCreateWindow，回调里再核对 isUserGesture（GPT 审查 04）。
+            javaScriptCanOpenWindowsAutomatically = false
             builtInZoomControls = true
             displayZoomControls = false
             useWideViewPort = true

@@ -226,5 +226,133 @@
             android:taskAffinity="com.lzl.musemulti.acc11"
             android:launchMode="singleTask"
             android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc12Activity"
+            android:exported="false"
+            android:process=":acc12"
+            android:taskAffinity="com.lzl.musemulti.acc12"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear12Activity"
+            android:exported="false"
+            android:process=":acc12"
+            android:taskAffinity="com.lzl.musemulti.acc12"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc13Activity"
+            android:exported="false"
+            android:process=":acc13"
+            android:taskAffinity="com.lzl.musemulti.acc13"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear13Activity"
+            android:exported="false"
+            android:process=":acc13"
+            android:taskAffinity="com.lzl.musemulti.acc13"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc14Activity"
+            android:exported="false"
+            android:process=":acc14"
+            android:taskAffinity="com.lzl.musemulti.acc14"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear14Activity"
+            android:exported="false"
+            android:process=":acc14"
+            android:taskAffinity="com.lzl.musemulti.acc14"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc15Activity"
+            android:exported="false"
+            android:process=":acc15"
+            android:taskAffinity="com.lzl.musemulti.acc15"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear15Activity"
+            android:exported="false"
+            android:process=":acc15"
+            android:taskAffinity="com.lzl.musemulti.acc15"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc16Activity"
+            android:exported="false"
+            android:process=":acc16"
+            android:taskAffinity="com.lzl.musemulti.acc16"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear16Activity"
+            android:exported="false"
+            android:process=":acc16"
+            android:taskAffinity="com.lzl.musemulti.acc16"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc17Activity"
+            android:exported="false"
+            android:process=":acc17"
+            android:taskAffinity="com.lzl.musemulti.acc17"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear17Activity"
+            android:exported="false"
+            android:process=":acc17"
+            android:taskAffinity="com.lzl.musemulti.acc17"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc18Activity"
+            android:exported="false"
+            android:process=":acc18"
+            android:taskAffinity="com.lzl.musemulti.acc18"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear18Activity"
+            android:exported="false"
+            android:process=":acc18"
+            android:taskAffinity="com.lzl.musemulti.acc18"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
+        <activity
+            android:name=".ui.Acc19Activity"
+            android:exported="false"
+            android:process=":acc19"
+            android:taskAffinity="com.lzl.musemulti.acc19"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale|navigation|colorMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.Clear19Activity"
+            android:exported="false"
+            android:process=":acc19"
+            android:taskAffinity="com.lzl.musemulti.acc19"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MuseMulti.Clearing" />
     </application>
 </manifest>

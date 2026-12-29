@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 左上角圆圈菜单：只画两条圆头横杠，圆底由深/浅色液态玻璃背景提供（写死白圆在深色下会白成一片、横杠看不见） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="52dp" android:height="52dp"
+    android:viewportWidth="52" android:viewportHeight="52">
+    <path android:fillColor="#00000000" android:strokeColor="@color/on_surface"
+        android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M17,21.5 L35,21.5"/>
+    <path android:fillColor="#00000000" android:strokeColor="@color/on_surface"
+        android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M17,30.5 L35,30.5"/>
+</vector>

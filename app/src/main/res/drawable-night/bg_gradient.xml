@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 深色内容层：近黑底 + 低亮色斑 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <gradient android:angle="315"
-                android:startColor="#0B1E3A" android:centerColor="#101014" android:endColor="#2A1A2E" />
-        </shape>
+    <item><shape android:shape="rectangle"><solid android:color="#0B0B12" /></shape></item>
+    <item android:top="-140dp" android:left="-100dp" android:width="340dp" android:height="340dp">
+        <shape android:shape="oval"><gradient android:type="radial" android:gradientRadius="170dp"
+            android:startColor="#400A84FF" android:endColor="#000A84FF" /></shape>
+    </item>
+    <item android:top="120dp" android:right="-130dp" android:width="360dp" android:height="360dp">
+        <shape android:shape="oval"><gradient android:type="radial" android:gradientRadius="180dp"
+            android:startColor="#337D5CFF" android:endColor="#007D5CFF" /></shape>
+    </item>
+    <item android:bottom="-160dp" android:left="-60dp" android:width="380dp" android:height="380dp">
+        <shape android:shape="oval"><gradient android:type="radial" android:gradientRadius="190dp"
+            android:startColor="#26FF9F0A" android:endColor="#00FF9F0A" /></shape>
     </item>
 </layer-list>

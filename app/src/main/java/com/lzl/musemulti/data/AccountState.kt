@@ -13,15 +13,20 @@ import android.content.SharedPreferences
  * - 每个槽位进程只写 account_state_acc<slot>（本槽位 last_url）；
  * 同一文件永远只有一个进程写，互不干扰。
  *
- * 旧版 account_state 只做一次性迁移读取，之后不再写入。
- * 迁移标记 migrated 防止删号后又从旧文件把已删账号的 last_url 读回来。
+ * 旧版 account_state 只做一次性迁移读取，之后不再写入新值；
+ * 迁移成功后定点清掉对应旧键 last_url_<slot>，不让浏览路径留在旧文件里
+ * （GPT 审查 07），删号时再补查一次。迁移标记 migrated 防止删号后
+ * 又从旧文件把已删账号的 last_url 读回来。
  */
 object AccountState {
 
     private const val LEGACY = "account_state"
     private const val KEY_INTRO_SEEN = "intro_seen"
+    private const val KEY_INTRO_VERSION = "intro_version"
+    private const val CURRENT_INTRO_VERSION = 8
     private const val KEY_LAST_URL = "last_url"
     private const val KEY_MIGRATED = "migrated"
+    private const val KEY_OWNER = "resume_owner"
 
     private fun mainPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences("account_state_main", Context.MODE_PRIVATE)
@@ -44,36 +49,79 @@ object AccountState {
     }
 
     fun setIntroSeen(context: Context) {
-        mainPrefs(context).edit().putBoolean(KEY_INTRO_SEEN, true).commit()
+        mainPrefs(context).edit()
+            .putBoolean(KEY_INTRO_SEEN, true)
+            .putInt(KEY_INTRO_VERSION, CURRENT_INTRO_VERSION)
+            .commit()
     }
+
+    /** 已看过的引导版本；新版引导（hello+高亮指引）为 2，老用户升级后重播一次。 */
+    fun introVersion(context: Context): Int =
+        mainPrefs(context).getInt(KEY_INTRO_VERSION, 0)
 
     // ---- 槽位进程：本账号上次页面 ----
 
-    fun saveLastUrl(context: Context, slot: Int, url: String) {
+    /** 备用地址校验：只接受 Muse 的 HTTPS 主域/子域，去掉 query 与片段。 */
+    fun safeRestoreUrl(value: String?): String? {
+        if (value == null || value.length > 8192) return null
+        val uri = runCatching { java.net.URI.create(value) }.getOrNull() ?: return null
+        if (!"https".equals(uri.scheme, true) || uri.host == null ||
+            uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443)) return null
+        val host = uri.host.lowercase(java.util.Locale.ROOT)
+        if (host != "muse.ai" && !host.endsWith(".muse.ai")) return null
+        val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        if (path.length > 2048) return null
+        return "https://$host$path"
+    }
+
+    fun saveLastUrl(context: Context, slot: Int, accountId: String, url: String) {
+        val safe = safeRestoreUrl(url) ?: return
         slotPrefs(context, slot).edit()
-            .putString(KEY_LAST_URL, url)
+            .putString(KEY_OWNER, accountId)
+            .putString(KEY_LAST_URL, safe)
             .putBoolean(KEY_MIGRATED, true)
             .commit() // 同步落盘，进程被杀不丢
     }
 
-    fun lastUrl(context: Context, slot: Int): String? {
+    fun lastUrl(context: Context, slot: Int, accountId: String): String? {
         val prefs = slotPrefs(context, slot)
-        prefs.getString(KEY_LAST_URL, null)?.let { return it }
-        if (prefs.getBoolean(KEY_MIGRATED, false)) return null
-        // 首次升级：从旧共享文件迁移本槽位的值，之后不再读旧文件。
-        val legacy = legacyPrefs(context).getString("last_url_$slot", null)
-        prefs.edit().apply {
-            if (legacy != null) putString(KEY_LAST_URL, legacy)
-            putBoolean(KEY_MIGRATED, true)
-        }.commit()
-        return legacy
+        val owner = prefs.getString(KEY_OWNER, null)
+        if (owner != null && owner != accountId) {
+            // 槽位已复用，不串旧页面；旧文件里的残留路径一并清掉。
+            removeLegacyLastUrl(context, slot)
+            return null
+        }
+        var value = prefs.getString(KEY_LAST_URL, null)
+        if (value == null && owner == null && !prefs.getBoolean(KEY_MIGRATED, false)) {
+            // 首次升级：从旧共享文件迁移本槽位的值，之后不再读旧文件。
+            value = legacyPrefs(context).getString("last_url_$slot", null)
+        }
+        val clean = safeRestoreUrl(value)
+        val committed = if (owner == null || (value != null && value != clean)) {
+            prefs.edit().putBoolean(KEY_MIGRATED, true)
+                .putString(KEY_OWNER, accountId)
+                .putString(KEY_LAST_URL, clean).commit()
+        } else true
+        // 新状态落盘成功后才清旧键；新状态没写成时保留旧键供下次迁移。
+        if (committed) removeLegacyLastUrl(context, slot)
+        return clean
     }
 
-    /** 删号时清本槽位状态；置迁移标记，防槽位复用后读回旧账号地址。 */
-    fun clearSlot(context: Context, slot: Int) {
-        slotPrefs(context, slot).edit()
+    /** 定点删除旧共享文件里本槽位的 last_url_<slot>，保留其他槽位与 intro_seen。 */
+    private fun removeLegacyLastUrl(context: Context, slot: Int): Boolean {
+        val legacy = legacyPrefs(context)
+        val key = "last_url_$slot"
+        if (!legacy.contains(key)) return true
+        return legacy.edit().remove(key).commit() && !legacy.contains(key)
+    }
+
+    /** 删号时清本槽位状态并补查旧键；置迁移标记，防槽位复用后读回旧账号地址。 */
+    fun clearSlot(context: Context, slot: Int): Boolean {
+        val cleared = slotPrefs(context, slot).edit()
             .remove(KEY_LAST_URL)
+            .remove(KEY_OWNER)
             .putBoolean(KEY_MIGRATED, true)
             .commit()
+        return cleared && removeLegacyLastUrl(context, slot)
     }
 }

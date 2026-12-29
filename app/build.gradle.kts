@@ -16,8 +16,8 @@ android {
         // 这是本工程账号隔离方案的硬性下限（见 README 架构说明）。
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 23
+        versionName = "1.7.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -1,64 +1,68 @@
 package com.lzl.musemulti.ui
 
-import android.app.AlertDialog
-import android.content.Context
+import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
-import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.Toast
-import com.lzl.musemulti.R
 import com.lzl.musemulti.data.Account
 import com.lzl.musemulti.data.AccountRepository
 import com.lzl.musemulti.data.NameValidator
 
-/** 添加/删除账号弹窗，两处界面共用，保证样式与校验一致。 */
+/** 添加/删除账号弹窗（苹果液态玻璃），两处界面共用。 */
 object Dialogs {
 
-    fun showAdd(context: Context, repository: AccountRepository, onCreated: (Account) -> Unit) {
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val input = EditText(context).apply {
-            hint = "账号名称（仅本地区分）"
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT
-            setBackgroundResource(R.drawable.bg_input)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+    fun glassInput(activity: Activity, hintText: String, multi: Boolean = false): EditText {
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val dark = AppleDialog.isDark(activity)
+        return EditText(activity).apply {
+            hint = hintText
+            if (!multi) setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or
+                if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
             textSize = 17f
-        }
-        val container = FrameLayout(context).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        AlertDialog.Builder(context)
-            .setTitle("添加账号")
-            .setMessage("起个名字，之后在这个账号里登录 Muse。密码和验证码只在网页里输入，本应用不保存。")
-            .setView(container)
-            .setPositiveButton("添加") { _, _ ->
-                when (val r = NameValidator.validate(input.text.toString())) {
-                    is NameValidator.Result.Error ->
-                        Toast.makeText(context, r.message, Toast.LENGTH_SHORT).show()
-                    is NameValidator.Result.Ok -> {
-                        when (val created = repository.addResult(r.name)) {
-                            is AccountRepository.AddResult.Ok -> onCreated(created.account)
-                            // 满额/索引异常暂停分配等原因原样提示，不误报。
-                            is AccountRepository.AddResult.Error ->
-                                Toast.makeText(context, created.message, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
+            setTextColor(AppleDialog.titleColor(activity))
+            setHintTextColor(AppleDialog.mutedColor(activity))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (dark) 0x1FFFFFFF else 0x0D000000)
+                setStroke(dp(1), if (dark) 0x33FFFFFF else 0x1A000000)
             }
-            .setNegativeButton("取消", null)
-            .show()
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+        }
     }
 
-    fun showDelete(context: Context, account: Account, onConfirm: () -> Unit) {
-        AlertDialog.Builder(context)
-            .setTitle("删除账号「${account.name}」？")
-            .setMessage("将清除该账号在本机保存的登录态和全部 Web 数据，其他账号不受影响。此操作不可恢复。")
-            .setPositiveButton("删除") { _, _ -> onConfirm() }
-            .setNegativeButton("取消", null)
-            .show()
+    fun showAdd(activity: Activity, repository: AccountRepository, onCreated: (Account) -> Unit) {
+        val input = glassInput(activity, L.t("账号名称（仅本地区分）", "Account name (local label only)"))
+        AppleDialog.show(activity,
+            title = L.t("添加账号", "Add account"),
+            message = L.t("起个名字，之后在这个账号里登录 Muse。\n密码和验证码只在网页里输入，本应用不保存。", "Give it a name, then sign in to Muse in this account.\nPasswords and codes are entered only on the web page; this app never stores them."),
+            content = input,
+            buttons = listOf(
+                AppleDialog.Button(L.t("取消", "Cancel")),
+                AppleDialog.Button(L.t("添加", "Add"), bold = true) {
+                    when (val r = NameValidator.validate(input.text.toString())) {
+                        is NameValidator.Result.Error ->
+                            Toast.makeText(activity, r.message, Toast.LENGTH_SHORT).show()
+                        is NameValidator.Result.Ok ->
+                            when (val created = repository.addResult(r.name)) {
+                                is AccountRepository.AddResult.Ok -> onCreated(created.account)
+                                is AccountRepository.AddResult.Error ->
+                                    Toast.makeText(activity, created.message, Toast.LENGTH_LONG).show()
+                            }
+                    }
+                }
+            ))
+    }
+
+    fun showDelete(activity: Activity, account: Account, onConfirm: () -> Unit) {
+        AppleDialog.show(activity,
+            title = L.t("删除账号「${account.name}」？", "Delete account \"${account.name}\"?"),
+            message = L.t("将清除该账号在本机保存的登录态和全部 Web 数据，其他账号不受影响。此操作不可恢复。", "This clears this account's login and all web data on this device. Other accounts are unaffected. This cannot be undone."),
+            buttons = listOf(
+                AppleDialog.Button(L.t("取消", "Cancel")),
+                AppleDialog.Button(L.t("删除", "Delete"), destructive = true, bold = true) { onConfirm() }
+            ))
     }
 }

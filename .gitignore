@@ -8,3 +8,6 @@ captures/
 .cxx/
 *.keystore
 keystore.properties
+.kotlin/
+*.apk
+*.aab

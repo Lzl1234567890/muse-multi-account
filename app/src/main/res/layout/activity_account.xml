@@ -12,7 +12,8 @@
             android:id="@+id/web_container"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:paddingTop="84dp">
+            android:paddingTop="84dp"
+            android:paddingBottom="92dp">
             <LinearLayout
                 android:id="@+id/error_view"
                 android:layout_width="match_parent"
@@ -24,7 +25,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="页面加载失败"
+                    android:id="@+id/error_title" android:text="页面加载失败"
                     android:textSize="20sp"
                     android:textStyle="bold"
                     android:textColor="@color/on_surface" />
@@ -33,7 +34,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="检查网络或梯子后重试，登录态不会丢"
+                    android:id="@+id/error_desc" android:text="检查网络或梯子后重试，登录态不会丢"
                     android:textSize="15sp"
                     android:textColor="@color/muted" />
                 <TextView
@@ -47,7 +48,9 @@
                     android:textStyle="bold"
                     android:textColor="#FFFFFF"
                     android:background="@drawable/bg_primary_pill"
-                    android:foreground="?android:attr/selectableItemBackgroundBorderless" />
+                    android:elevation="0dp"
+            android:translationZ="0dp"
+                    android:clipToOutline="true" />
             </LinearLayout>
         </FrameLayout>
 
@@ -71,7 +74,8 @@
                 android:textSize="18sp"
                 android:textColor="@color/on_surface"
                 android:background="@drawable/bg_glass_circle"
-                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:elevation="0dp"
+            android:translationZ="0dp"
                 android:contentDescription="账号列表" />
             <LinearLayout
                 android:layout_width="0dp"
@@ -105,7 +109,8 @@
                 android:textSize="20sp"
                 android:textColor="@color/on_surface"
                 android:background="@drawable/bg_glass_circle"
-                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:elevation="0dp"
+            android:translationZ="0dp"
                 android:contentDescription="主页" />
             <TextView
                 android:id="@+id/btn_refresh"
@@ -117,7 +122,8 @@
                 android:textSize="20sp"
                 android:textColor="@color/on_surface"
                 android:background="@drawable/bg_glass_circle"
-                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:elevation="0dp"
+            android:translationZ="0dp"
                 android:contentDescription="刷新" />
         </LinearLayout>
 
@@ -131,6 +137,17 @@
             android:max="100"
             android:progressTint="@color/primary"
             android:visibility="gone" />
+
+        <!-- 底部导航：磨砂透镜动效（横拖透镜放大镜下图标，松手吸附触发） -->
+        <com.lzl.musemulti.ui.FrostedLensNavView
+            android:id="@+id/bottom_nav"
+            android:layout_width="match_parent"
+            android:layout_height="68dp"
+            android:layout_gravity="bottom"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginBottom="14dp"
+            android:elevation="8dp"
+            android:contentDescription="底部导航，可横拖透镜切换" />
     </FrameLayout>
 
     <!-- 抽屉：玻璃面板 -->
@@ -147,7 +164,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="账号"
+            android:id="@+id/drawer_title" android:text="账号"
             android:textSize="28sp"
             android:textStyle="bold"
             android:letterSpacing="-0.02"
@@ -156,7 +173,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="点按切换 · 长按删除"
+            android:id="@+id/drawer_subtitle" android:text="点按切换 · 长按删除"
             android:textSize="13sp"
             android:textColor="@color/muted" />
         <ListView
@@ -178,7 +195,8 @@
             android:textStyle="bold"
             android:textColor="#FFFFFF"
             android:background="@drawable/bg_primary_pill"
-            android:foreground="?android:attr/selectableItemBackgroundBorderless"
-            android:elevation="4dp" />
+            android:elevation="0dp"
+            android:translationZ="0dp"
+            android:clipToOutline="true" />
     </LinearLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

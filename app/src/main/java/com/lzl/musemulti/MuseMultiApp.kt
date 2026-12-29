@@ -2,6 +2,8 @@ package com.lzl.musemulti
 
 import android.app.Application
 import android.webkit.WebView
+import com.lzl.musemulti.ui.Extras
+import com.lzl.musemulti.ui.L
 
 /**
  * 隔离核心：
@@ -22,6 +24,8 @@ import android.webkit.WebView
 class MuseMultiApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        L.init(this)
+        Extras.applyTheme(this)
         // setDataDirectorySuffix 必须在任何 WebView 相关调用之前（包括
         // setWebContentsDebuggingEnabled），否则 WebView 内部可能已按默认目录
         // 初始化，之后再设后缀会抛异常导致账号进程闪退。顺序不可调换。
@@ -29,9 +33,11 @@ class MuseMultiApp : Application() {
         val suffix = processName.substringAfterLast(':', "")
         if (suffix.startsWith("acc")) {
             WebView.setDataDirectorySuffix(suffix)
+            // 正式版关闭 WebView 调试：debuggable 构建默认开启网页调试，
+            // 有设备调试权限的一方能查看/修改页面。登录态应用不需要它。
+            // 只在账号进程、设好独立目录之后调用；主进程不碰 WebView，
+            // 避免主进程先按默认目录初始化 WebView 引擎。
+            WebView.setWebContentsDebuggingEnabled(false)
         }
-        // 正式版关闭 WebView 调试（所有构建一律关）：debuggable 构建默认开启网页调试，
-        // 有设备调试权限的一方能查看/修改页面。登录态应用不需要它。
-        WebView.setWebContentsDebuggingEnabled(false)
     }
 }
