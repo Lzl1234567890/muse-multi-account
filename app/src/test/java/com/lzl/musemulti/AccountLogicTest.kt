@@ -6,6 +6,7 @@ import com.lzl.musemulti.data.NameValidator
 import com.lzl.musemulti.data.ExternalUrlPolicy
 import com.lzl.musemulti.data.SlotAllocator
 import com.lzl.musemulti.data.SlotOwnership
+import com.lzl.musemulti.data.SlotOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountLogicTest {
+    @Test
+    fun `recovery uses matching backup and ignores deleted or reused slots`() {
+        val added = Account("new", "Example", 1, 10L, 10L, generation = 3L,
+            siteUrl = "https://example.org", siteName = "Example")
+        val marker = SlotOwner.Marker(added.id, added.generation, added.slot)
+        val record = SlotOwner.ReadResult.Ok(marker, added)
+        val updated = added.copy(note = "updated", pinned = true)
+        assertEquals(updated, record.recover(listOf(updated)))
+        assertEquals(added, record.recover(listOf(updated.copy(id = "old"))))
+        assertEquals(added, record.recover(listOf(updated.copy(generation = 2L))))
+        assertEquals(added, record.recover(listOf(updated.copy(slot = 0))))
+        assertEquals(added, record.recover(emptyList()))
+    }
+
+    @Test
+    fun `legacy ownership marker alone cannot determine the original site`() {
+        val marker = SlotOwner.ReadResult.Ok(SlotOwner.Marker("A", 5L, 0))
+        val account = Account("A", "Demo", 0, 1L, 1L, generation = 5L, siteUrl = "https://example.org")
+        assertNull(marker.recover(emptyList()))
+        assertNull(marker.recover(listOf(account.copy(id = "B"))))
+        assertEquals(account, marker.recover(listOf(account)))
+    }
+
+    @Test
+    fun `restore only accepts the original account slot and generation`() {
+        val account = Account("A", "Demo", 3, 1L, 1L, generation = 72L)
+        assertTrue(account.matchesAllocation("A", 3, 72L))
+        assertFalse(account.matchesAllocation("B", 3, 72L))
+        assertFalse(account.matchesAllocation("A", 2, 72L))
+        assertFalse(account.matchesAllocation("A", 3, 71L))
+        assertFalse(account.matchesAllocation(null, -1, 0L))
+        assertFalse(account.copy(generation = 0L).matchesAllocation("A", 3, 0L))
+    }
+
 
     @Test
     fun `empty and blank names rejected`() {

@@ -20,7 +20,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -84,12 +83,8 @@ class HelloHandwritingView(context: android.content.Context) : View(context) {
         fullPath = path
         measure = PathMeasure(path, false)
         strokePaint.strokeWidth = h * 0.052f
-        strokePaint.shader = LinearGradient(
-            0f, 0f, w.toFloat(), 0f,
-            intArrayOf(0xFF00CFFF.toInt(), 0xFF7CFF4F.toInt(), 0xFFFFE600.toInt(),
-                0xFFFF9500.toInt(), 0xFFFF2D78.toInt(), 0xFF8B5CFF.toInt(), 0xFF3B82F6.toInt()),
-            floatArrayOf(0f, 0.2f, 0.32f, 0.48f, 0.64f, 0.84f, 1f), Shader.TileMode.CLAMP
-        )
+        strokePaint.shader = null
+        strokePaint.color = Color.WHITE
     }
 
     fun start() {
@@ -114,21 +109,12 @@ class HelloHandwritingView(context: android.content.Context) : View(context) {
         if (fraction <= 0f) return
         val segment = Path()
         m.getSegment(0f, m.length * fraction, segment, true)
-        // 霓虹光晕：宽而淡的外辉光 + 中层 + 明亮核心
-        val coreWidth = strokePaint.strokeWidth
-        strokePaint.alpha = 46; strokePaint.strokeWidth = coreWidth * 3.4f
-        strokePaint.maskFilter = android.graphics.BlurMaskFilter(coreWidth * 1.6f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        canvas.drawPath(segment, strokePaint)
-        strokePaint.alpha = 110; strokePaint.strokeWidth = coreWidth * 1.9f
-        strokePaint.maskFilter = android.graphics.BlurMaskFilter(coreWidth * 0.8f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        canvas.drawPath(segment, strokePaint)
-        strokePaint.alpha = 255; strokePaint.strokeWidth = coreWidth; strokePaint.maskFilter = null
+        // 单色描边，无光晕（1.8.0 精简轻量）
+        strokePaint.alpha = 255; strokePaint.maskFilter = null
         canvas.drawPath(segment, strokePaint)
         if (fraction < 1f) {
             val pos = FloatArray(2); val tan = FloatArray(2)
             m.getPosTan(m.length * fraction, pos, tan)
-            tipPaint.color = 0x55FFFFFF
-            canvas.drawCircle(pos[0], pos[1], strokePaint.strokeWidth * 1.9f, tipPaint)
             tipPaint.color = Color.WHITE
             canvas.drawCircle(pos[0], pos[1], strokePaint.strokeWidth * 0.55f, tipPaint)
         }
@@ -151,10 +137,7 @@ class GreetingView(context: android.content.Context) : View(context) {
         val tw = paint.measureText(text)
         if (tw > width * 0.92f) paint.textSize *= (width * 0.92f / tw)
         val w2 = paint.measureText(text)
-        paint.shader = LinearGradient(width/2f-w2/2, 0f, width/2f+w2/2, 0f,
-            intArrayOf(0xFF00CFFF.toInt(), 0xFF7CFF4F.toInt(), 0xFFFFE600.toInt(),
-                0xFFFF9500.toInt(), 0xFFFF2D78.toInt(), 0xFF8B5CFF.toInt()),
-            floatArrayOf(0f,0.2f,0.4f,0.6f,0.8f,1f), Shader.TileMode.CLAMP)
+        paint.shader = null; paint.color = Color.WHITE
         val fm = paint.fontMetrics
         val y = height/2f - (fm.ascent+fm.descent)/2f
         canvas.save()
@@ -162,7 +145,7 @@ class GreetingView(context: android.content.Context) : View(context) {
         canvas.drawText(text, width/2f, y, paint)
         canvas.restore()
         if (fraction < 1f) {
-            val tip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7D2AE8.toInt() }
+            val tip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
             canvas.drawCircle(width/2f-w2/2 + w2*fraction, y - paint.textSize*0.35f, height*0.035f, tip)
         }
     }
@@ -177,56 +160,26 @@ class GreetingView(context: android.content.Context) : View(context) {
     }
 }
 
-/** 弹性动效（抖音弹性那套）：果冻挤压拉伸 + 物理弹簧回弹。
- * 按下横向拉、纵向压（squash & stretch），松手用阻尼振荡弹簧
- * 过冲回弹几次再稳住，带入手势速度感；不是固定时长淡入淡出。 */
+/** 轻量动效（1.8.0）：按下透明度反馈 + 淡入上移，无弹性无果冻，低配机零负担。 */
 object GlassUi {
     fun pressScale(view: View) {
-        var spring: ValueAnimator? = null
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    spring?.cancel(); v.animate().cancel()
-                    // 果冻挤压：压扁纵向、横向鼓出
-                    v.animate().scaleX(1.03f).scaleY(0.92f)
-                        .setDuration(110).setInterpolator(DecelerateInterpolator()).start()
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.animate().cancel(); spring?.cancel()
-                    val fromX = v.scaleX; val fromY = v.scaleY
-                    spring = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 520
-                        addUpdateListener { a ->
-                            val t = a.animatedValue as Float
-                            // 阻尼振荡：e^-5t * cos(2π·2t)，过冲后衰减落回 1
-                            val k = kotlin.math.exp(-5.0 * t) *
-                                kotlin.math.cos(2.0 * Math.PI * 2.0 * t)
-                            v.scaleX = (1.0 + (fromX - 1.0) * k).toFloat()
-                            v.scaleY = (1.0 + (fromY - 1.0) * k).toFloat()
-                        }
-                        start()
-                    }
-                }
+                MotionEvent.ACTION_DOWN ->
+                    v.animate().alpha(0.6f).setDuration(100).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().alpha(1f).setDuration(100).start()
             }
             false
         }
     }
 
-    /** 入场弹簧弹出：从小到大过冲回弹，交错延迟用。 */
+    /** 入场：200ms ease-out 淡入 + 上移 8dp，无交错过冲。 */
     fun popIn(view: View, delayMs: Long = 0) {
-        view.scaleX = 0.6f; view.scaleY = 0.6f; view.alpha = 0f
-        view.animate().alpha(1f).setDuration(160).setStartDelay(delayMs).start()
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 620; startDelay = delayMs
-            addUpdateListener { a ->
-                val t = a.animatedValue as Float
-                val k = kotlin.math.exp(-4.5 * t) *
-                    kotlin.math.cos(2.0 * Math.PI * 1.8 * t)
-                val s = (1.0 + (0.6 - 1.0) * k).toFloat()
-                view.scaleX = s; view.scaleY = s
-            }
-            start()
-        }
+        val dy = 8f * view.resources.displayMetrics.density
+        view.alpha = 0f; view.translationY = dy
+        view.animate().alpha(1f).translationY(0f).setDuration(200)
+            .setStartDelay(delayMs).setInterpolator(DecelerateInterpolator()).start()
     }
 }
 
@@ -242,14 +195,8 @@ private class TourScrimView(context: android.content.Context) : View(context) {
     private var pulseAnimator: ValueAnimator? = null
 
     fun startPulse() {
-        pulseAnimator?.cancel()
-        pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1400
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
-            start()
-        }
+        // 1.8.0 精简：静态描边，不做呼吸动画（低配机省电省帧）
+        pulseAnimator?.cancel(); pulse = 0f; invalidate()
     }
 
     override fun onDetachedFromWindow() { pulseAnimator?.cancel(); super.onDetachedFromWindow() }
@@ -266,13 +213,6 @@ private class TourScrimView(context: android.content.Context) : View(context) {
             else addRoundRect(hole, radius, radius, Path.Direction.CW)
         }
         canvas.drawPath(path, scrimPaint)
-        // 呼吸光环：向外扩散并淡出
-        val grow = pulse * 10f * d
-        ringPaint.strokeWidth = 2.5f * d
-        ringPaint.alpha = (200 * (1f - pulse)).toInt()
-        val grown = RectF(hole.left - grow, hole.top - grow, hole.right + grow, hole.bottom + grow)
-        if (holeOval) canvas.drawOval(grown, ringPaint)
-        else canvas.drawRoundRect(grown, radius + grow, radius + grow, ringPaint)
         // 贴边白描边
         ringPaint.alpha = 255
         ringPaint.strokeWidth = 2f * d
@@ -300,7 +240,7 @@ object Intro {
             L.t("其余功能全收在这里：指挥官、支持作者、使用说明。点圆圈从左边滑出来。", "Everything else lives here: Commander, Support, Guide. Tap the circle and it slides in from the left."),
             circular = true),
         Step(R.id.account_list, L.t("③ 点名字切换", "③ Tap a name to switch"),
-            L.t("点哪一行就进哪个号，不用退出重登。长按一行可备注、置顶、清缓存、删除。\n各号完全隔离不串号，登录态只存本机。进账号后，底部磨砂透镜可以横着拖。", "Tap a row to enter that account — no sign-out needed. Long-press for note, pin, clear cache, delete.\nAccounts are fully isolated; logins stay on this device. Inside an account, drag the frosted lens at the bottom sideways."),
+            L.t("点哪一行就进哪个号，不用退出重登。长按一行可备注、置顶、清缓存、删除。\n各号完全隔离不串号，登录态只存本机。进账号后点左上角菜单可切号。", "Tap a row to enter that account — no sign-out needed. Long-press for note, pin, clear cache, delete.\nAccounts are fully isolated; logins stay on this device. Inside an account, tap the top-left menu to switch."),
             maxHeightDp = 210)
     )
 
@@ -346,7 +286,7 @@ object Intro {
             text = L.t("下一步", "Next"); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                cornerRadius = dp(27).toFloat(); setColor(0xFF0071E3.toInt())
+                cornerRadius = dp(12).toFloat(); setColor(0xFF0071E3.toInt())
             }
             alpha = 0f; visibility = View.INVISIBLE
         }
@@ -370,7 +310,7 @@ object Intro {
                 val selected = selectedEnglish == english
                 btn.text = if (selected) "$label ✓" else label
                 btn.background = GradientDrawable().apply {
-                    cornerRadius = dp(27).toFloat()
+                    cornerRadius = dp(12).toFloat()
                     setColor(if (selected) 0xFF0071E3.toInt() else 0xFF3A3A3C.toInt())
                     if (selected) setStroke(dp(2), Color.WHITE)
                 }
@@ -383,7 +323,7 @@ object Intro {
             gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             setPadding(dp(34), dp(13), dp(34), dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = dp(27).toFloat()
+                cornerRadius = dp(12).toFloat()
                 setColor(0xFF3A3A3C.toInt())
             }
             setOnClickListener {
@@ -448,12 +388,11 @@ object Intro {
                 // 指引卡必须实底不透字：液态玻璃渐变的 alpha 打折后仍透，
                 // 压在暗蒙版上正文发灰、底下字透出来。改纯实色+发丝描边。
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(24).toFloat()
+                    cornerRadius = dp(16).toFloat()
                     setColor(if (dark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt())
                     setStroke(maxOf(1, dp(1) / 2),
                         if (dark) 0xFF48484A.toInt() else 0xFFD1D1D6.toInt())
                 }
-                elevation = dp(12).toFloat()
             }
             val cardTitle = TextView(activity).apply {
                 textSize = 20f; typeface = Typeface.DEFAULT_BOLD
@@ -484,7 +423,7 @@ object Intro {
                 gravity = Gravity.CENTER; setTextColor(Color.WHITE)
                 setPadding(dp(22), dp(10), dp(22), dp(10))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(22).toFloat(); setColor(0xFF0071E3.toInt())
+                    cornerRadius = dp(12).toFloat(); setColor(0xFF0071E3.toInt())
                 }
             }
             bottomRow.addView(back)
@@ -588,7 +527,7 @@ object Intro {
                     }
                 }
                 card.alpha = 0f; card.translationY = dp(14).toFloat()
-                card.animate().alpha(1f).translationY(0f).setDuration(360)
+                card.animate().alpha(1f).translationY(0f).setDuration(200)
                     .setInterpolator(DecelerateInterpolator()).start()
             }
             next.setOnClickListener { showStep() }

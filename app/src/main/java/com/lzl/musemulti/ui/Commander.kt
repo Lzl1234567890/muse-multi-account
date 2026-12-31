@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -47,7 +46,14 @@ object Commander {
         return true
     }
 
-    fun show(activity: Activity, accounts: List<Account>) {
+    fun show(activity: Activity, allAccounts: List<Account>) {
+        // 指挥官选择器是 Muse 聊天框的，只列 Muse 账号（1.8.0 自定义站点）
+        val accounts = allAccounts.filter { com.lzl.musemulti.data.Site.isMuse(it.siteUrl) }
+        if (accounts.isEmpty()) {
+            Toast.makeText(activity, L.t("指挥官只支持 Muse 账号，先添加一个 Muse 号",
+                "Commander only supports Muse accounts — add one first"), Toast.LENGTH_LONG).show()
+            return
+        }
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_WARNED, false) || !enabled(activity)) {
             AppleDialog.show(activity,
@@ -82,8 +88,8 @@ object Commander {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
             setPadding(dp(20), dp(52), dp(20), dp(20))
-            background = AppleDialog.glassBackground(activity, 28, alpha = 0xE6,
-                radii = floatArrayOf(dp(28).toFloat(),dp(28).toFloat(), dp(28).toFloat(),dp(28).toFloat(), 0f,0f, 0f,0f))
+            background = AppleDialog.glassBackground(activity, 16,
+                radii = floatArrayOf(dp(16).toFloat(),dp(16).toFloat(), dp(16).toFloat(),dp(16).toFloat(), 0f,0f, 0f,0f))
         }
         // 头部：返回圆钮 + 标题
         val header = LinearLayout(activity).apply {
@@ -92,7 +98,7 @@ object Commander {
         header.addView(TextView(activity).apply {
             text = "‹"; textSize = 26f; gravity = Gravity.CENTER
             setTextColor(AppleDialog.titleColor(activity))
-            background = AppleDialog.glassBackground(activity, 22, alpha = 0xB3)
+            background = AppleDialog.glassBackground(activity, 16)
             GlassUi.pressScale(this)
             setOnClickListener { closePage() }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -116,7 +122,7 @@ object Commander {
                 text = s; textSize = 12f; gravity = Gravity.CENTER
                 setTextColor(AppleDialog.bodyColor(activity))
                 setPadding(dp(6), dp(8), dp(6), dp(8))
-                background = AppleDialog.glassBackground(activity, 14, alpha = 0x99)
+                background = AppleDialog.glassBackground(activity, 12)
             }.also { stepViews += it }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         }
         panel.addView(steps, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
@@ -125,7 +131,10 @@ object Commander {
         val modeRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = AppleDialog.glassBackground(activity, 20, alpha = 0x99)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (dark) 0xFF2C2C2E.toInt() else 0xFFEDEDF0.toInt())
+            }
         }
         val modeSegBtn = TextView(activity)
         val modeBcBtn = TextView(activity)
@@ -160,7 +169,7 @@ object Commander {
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(14), dp(16), dp(14))
-                background = AppleDialog.glassBackground(activity, 22, alpha = 0xB3)
+                background = AppleDialog.glassBackground(activity, 16)
             }
             val top = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -211,10 +220,9 @@ object Commander {
                         setTextColor(if (selected) Color.WHITE else AppleDialog.titleColor(activity))
                         setPadding(dp(16), dp(9), dp(16), dp(9))
                         background = if (selected) GradientDrawable().apply {
-                            cornerRadius = dp(18).toFloat()
-                            colors = intArrayOf(0xFF0A84FF.toInt(), 0xFF5E5CE6.toInt())
-                            orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                        } else AppleDialog.glassBackground(activity, 18, alpha = 0x99)
+                            cornerRadius = dp(12).toFloat()
+                            setColor(AppleDialog.accent(activity))
+                        } else AppleDialog.glassBackground(activity, 12)
                         GlassUi.pressScale(this)
                         setOnClickListener { segRef[0]?.account = acc; renderChips() }
                     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
@@ -227,9 +235,9 @@ object Commander {
                 isHorizontalScrollBarEnabled = false; addView(chipsRow)
             })
             segBody.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            card.alpha = 0f; card.translationY = dp(18).toFloat()
-            card.animate().alpha(1f).translationY(0f).setDuration(380)
-                .setInterpolator(OvershootInterpolator(1.3f)).start()
+            card.alpha = 0f; card.translationY = dp(8).toFloat()
+            card.animate().alpha(1f).translationY(0f).setDuration(200)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             refreshStatus()
         }
         repeat(minOf(3, accounts.size.coerceAtLeast(1))) { addSegment() }
@@ -238,7 +246,7 @@ object Commander {
         val bcCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = AppleDialog.glassBackground(activity, 22, alpha = 0xB3)
+            background = AppleDialog.glassBackground(activity, 16)
         }
         bcCard.addView(TextView(activity).apply {
             text = L.t("同一段提示词，发给所有选中的号", "Same prompt, sent to all selected accounts"); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
@@ -273,7 +281,7 @@ object Commander {
                         cornerRadius = dp(18).toFloat()
                         colors = intArrayOf(0xFF0A84FF.toInt(), 0xFF5E5CE6.toInt())
                         orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                    } else AppleDialog.glassBackground(activity, 18, alpha = 0x99)
+                    } else AppleDialog.glassBackground(activity, 12)
                     GlassUi.pressScale(this)
                     setOnClickListener {
                         if (selected) bcSelected.remove(acc.id) else bcSelected.add(acc.id)
@@ -290,9 +298,9 @@ object Commander {
 
         val addBtn = TextView(activity).apply {
             text = L.t("＋ 添加一段", "＋ Add a part"); textSize = 15f; typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER; setTextColor(0xFF0A84FF.toInt())
+            gravity = Gravity.CENTER; setTextColor(AppleDialog.accent(activity))
             setPadding(dp(16), dp(13), dp(16), dp(13))
-            background = AppleDialog.glassBackground(activity, 20, alpha = 0xB3)
+            background = AppleDialog.glassBackground(activity, 12)
             GlassUi.pressScale(this)
             setOnClickListener { addSegment() }
         }
@@ -302,12 +310,11 @@ object Commander {
                 btn.apply {
                     textSize = 15f; gravity = Gravity.CENTER
                     typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    setTextColor(if (sel) Color.WHITE else AppleDialog.titleColor(activity))
+                    setTextColor(if (sel) (if (dark) 0xFF1D1D1F.toInt() else Color.WHITE) else AppleDialog.titleColor(activity))
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     background = if (sel) GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        colors = intArrayOf(0xFF0A84FF.toInt(), 0xFF5E5CE6.toInt())
-                        orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (dark) 0xFFFFFFFF.toInt() else 0xFF1D1D1F.toInt())
                     } else null
                 }
             }
@@ -334,10 +341,10 @@ object Commander {
             gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                colors = intArrayOf(0xFF0A84FF.toInt(), 0xFF5E5CE6.toInt())
-                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                cornerRadius = dp(12).toFloat()
+                setColor(if (dark) 0xFFFFFFFF.toInt() else 0xFF1D1D1F.toInt())
             }
+            setTextColor(if (dark) 0xFF1D1D1F.toInt() else Color.WHITE)
             GlassUi.pressScale(this)
             setOnClickListener {
                 val jobs = mutableListOf<Pair<Account, String>>()
@@ -381,9 +388,9 @@ object Commander {
 
         ov.addView(panel, FrameLayout.LayoutParams(-1, -1))
         root.addView(ov, ViewGroup.LayoutParams(-1, -1))
-        panel.translationY = dp(60).toFloat(); panel.alpha = 0f
-        panel.animate().translationY(0f).alpha(1f).setDuration(460)
-            .setInterpolator(OvershootInterpolator(1.05f)).start()
+        panel.translationY = dp(8).toFloat(); panel.alpha = 0f
+        panel.animate().translationY(0f).alpha(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
     private fun launchChain(activity: Activity, jobs: List<Pair<Account, String>>) {
@@ -400,7 +407,7 @@ object Commander {
             .putExtra(AccountActivity.EXTRA_COMMANDER_QUEUE_JSON, queue.toString())
             .putExtra(AccountActivity.EXTRA_COMMANDER_INDEX, 1)
             .putExtra(AccountActivity.EXTRA_COMMANDER_TOTAL, jobs.size)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            )
         Toast.makeText(activity, L.t("指挥官：共 ${jobs.size} 段，第 1 段发给「${first.name}」", "Commander: ${jobs.size} parts, part 1 goes to \"${first.name}\""), Toast.LENGTH_LONG).show()
     }
 }

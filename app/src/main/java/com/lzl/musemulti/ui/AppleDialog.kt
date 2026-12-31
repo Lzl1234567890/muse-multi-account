@@ -4,31 +4,27 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Canvas
-import android.graphics.LinearGradient
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
-import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 苹果风液态玻璃弹窗：半透明渐变玻璃 + 高光描边 + 背景模糊（API 31+），
- * 标题/正文/按钮三级字阶，按钮区发丝线分隔，入场弹性缩放。
- * 替代系统 AlertDialog 的廉价默认样式，全应用弹窗统一走这里。
+ * 精简扁平弹窗（1.8.0 换皮）：纯平实色卡 + 发丝线，无玻璃无模糊无阴影，
+ * 低配机零负担。标题/正文/按钮三级字阶，按钮区发丝线分隔，入场淡入上移。
+ * glassBackground 保留旧签名作全应用样式总开关，内部已是纯平实现。
  */
 object AppleDialog {
 
@@ -43,154 +39,75 @@ object AppleDialog {
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
+    fun accent(context: Context): Int =
+        if (isDark(context)) 0xFF0A84FF.toInt() else 0xFF0071E3.toInt()
+
+    fun cardColor(context: Context): Int =
+        if (isDark(context)) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
+
+    fun hairlineColor(context: Context): Int =
+        if (isDark(context)) 0x1FFFFFFF else 0x1F3C3C43
+
     /**
-     * 苹果液态玻璃：不是一块半透明白——
-     * 透光填充（上亮下透）+ 左上镜面高光斜扫 + 边缘折射亮边
-     * （顶边最亮、两侧渐弱、底边微光）+ 内侧第二道高光 + 底部透光带。
+     * 纯平背景：实色填充 + 1px 发丝线描边。
+     * alpha 忽略（改不透明）；tint 改纯色填充；圆角封顶 16dp，
+     * 半径够大时保持正圆（圆按钮）。radii 单侧圆角同样封顶。
      */
     fun glassBackground(context: Context, radiusDp: Int, alpha: Int = 0xE6,
                         radii: FloatArray? = null, tint: Int? = null): Drawable =
-        LiquidGlassDrawable(context.resources.displayMetrics.density,
-            radiusDp.toFloat(), alpha, isDark(context), radii, tint)
+        FlatDrawable(context.resources.displayMetrics.density,
+            radiusDp.toFloat(), isDark(context), radii, tint)
 
-    class LiquidGlassDrawable(
+    class FlatDrawable(
         private val density: Float, radiusDp: Float,
-        private val fillAlpha: Int, private val dark: Boolean,
+        private val dark: Boolean,
         private val radii: FloatArray? = null,
         private val tint: Int? = null
     ) : Drawable() {
         private val radius = radiusDp * density
+        private val maxRadius = 16f * density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val path = Path()
         private val rect = RectF()
+
+        private fun effectiveRadii(w: Int, h: Int): FloatArray {
+            if (radii != null) return FloatArray(8) { radii[it].coerceAtMost(maxRadius) }
+            val half = minOf(w, h) / 2f
+            val r = if (radius >= half) half else radius.coerceAtMost(maxRadius)
+            return FloatArray(8) { r }
+        }
 
         override fun draw(canvas: Canvas) {
             val b = bounds
             if (b.width() == 0 || b.height() == 0) return
             rect.set(b)
+            val r = effectiveRadii(b.width(), b.height())
             path.reset()
-            if (radii != null) path.addRoundRect(rect, radii, Path.Direction.CW)
-            else path.addRoundRect(rect, radius, radius, Path.Direction.CW)
-
-            canvas.save()
-            canvas.clipPath(path)
-            // 1) 透光填充：顶部更实、底部更透，带一点冷色调
-            fun tinted(factor: Float, a: Int): Int {
-                val c = tint ?: return Color.WHITE
-                fun ch(shift: Int) = (((c shr shift) and 0xFF) * factor).toInt().coerceIn(0, 255)
-                // 向白色提亮一点，保持同色半透明
-                fun mix(shift: Int) = (ch(shift) + (255 - ch(shift)) * 0.18f).toInt().coerceIn(0, 255)
-                return Color.argb(a, mix(16), mix(8), mix(0))
-            }
-            paint.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
-                if (tint != null) intArrayOf(
-                    tinted(1.12f, fillAlpha),
-                    tinted(1.0f, (fillAlpha * 0.88f).toInt()),
-                    tinted(0.82f, (fillAlpha * 0.96f).toInt()))
-                else if (dark) intArrayOf(
-                    Color.argb(fillAlpha, 72, 72, 78),
-                    Color.argb((fillAlpha * 0.82f).toInt(), 40, 40, 44),
-                    Color.argb((fillAlpha * 0.92f).toInt(), 56, 56, 62))
-                else intArrayOf(
-                    Color.argb(fillAlpha, 255, 255, 255),
-                    Color.argb((fillAlpha * 0.80f).toInt(), 244, 246, 252),
-                    Color.argb((fillAlpha * 0.94f).toInt(), 252, 252, 255)),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            path.addRoundRect(rect, r, Path.Direction.CW)
             paint.style = Paint.Style.FILL
-            canvas.drawRect(rect, paint)
-            // 2) 镜面高光：左上斜扫一道光，45% 处消失
-            paint.shader = LinearGradient(b.left.toFloat(), b.top.toFloat(),
-                b.right.toFloat(), b.bottom.toFloat(),
-                intArrayOf(Color.argb(if (dark) 0x40 else 0x8C, 255, 255, 255),
-                    Color.argb(0x00, 255, 255, 255)),
-                floatArrayOf(0f, 0.45f), Shader.TileMode.CLAMP)
-            canvas.drawRect(rect, paint)
-            // 3) 底部透光带：光从下边缘透进来
-            val bandH = (b.height() * 0.16f).coerceAtMost(36f * density)
-            paint.shader = LinearGradient(0f, b.bottom - bandH, 0f, b.bottom.toFloat(),
-                intArrayOf(Color.argb(0, 255, 255, 255),
-                    Color.argb(if (dark) 0x26 else 0x59, 255, 255, 255)),
-                null, Shader.TileMode.CLAMP)
-            canvas.drawRect(b.left.toFloat(), b.bottom - bandH,
-                b.right.toFloat(), b.bottom.toFloat(), paint)
-            // 3b) 底部内阴影渐变（高光/阴影三层里的阴影层）
-            val shadowH = (b.height() * 0.42f).coerceAtMost(64f * density)
-            paint.shader = LinearGradient(0f, b.bottom - shadowH, 0f, b.bottom.toFloat(),
-                intArrayOf(Color.argb(0, 0, 0, 0),
-                    Color.argb(if (dark) 0x59 else 0x2E, 10, 16, 40)),
-                null, Shader.TileMode.CLAMP)
-            canvas.drawRect(b.left.toFloat(), b.bottom - shadowH,
-                b.right.toFloat(), b.bottom.toFloat(), paint)
-            paint.shader = null
-            // 3c) 微磨砂纹理：确定性细噪点（同位置每次一致，不闪烁）
-            paint.style = Paint.Style.FILL
-            val step = 5f * density
-            var gy = b.top + step * 0.5f
-            var row = 0
-            while (gy < b.bottom) {
-                var gx = b.left + step * 0.5f + (row % 2) * step * 0.5f
-                var col = 0
-                while (gx < b.right) {
-                    val hash = ((row * 73856093) xor (col * 19349663) xor (b.width() * 83492791))
-                    val jitter = ((hash ushr 8) % 100) / 100f - 0.5f
-                    val brightDot = (hash and 1) == 0
-                    paint.color = if (brightDot)
-                        Color.argb(if (dark) 26 else 34, 255, 255, 255)
-                    else Color.argb(if (dark) 30 else 18, 20, 28, 48)
-                    canvas.drawCircle(gx + jitter * step * 0.5f, gy - jitter * step * 0.4f,
-                        0.75f * density, paint)
-                    gx += step; col++
-                }
-                gy += step; row++
+            paint.color = tint ?: if (dark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
+            canvas.drawPath(path, paint)
+            if (tint == null) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1f
+                paint.color = if (dark) 0x1FFFFFFF else 0x1F3C3C43
+                val inset = 0.5f
+                val edge = RectF(rect).apply { inset(inset, inset) }
+                val edgePath = Path()
+                edgePath.addRoundRect(edge,
+                    FloatArray(8) { (r[it] - inset).coerceAtLeast(0f) }, Path.Direction.CW)
+                canvas.drawPath(edgePath, paint)
             }
-            canvas.restore()
-
-            // 4) 边缘折射亮边：顶边最亮、向两侧和底部渐弱
-            paint.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
-                // 浅色下纯白亮边在浅底上等于没边（圆圈按钮白成一片），改灰边定形
-                if (dark) intArrayOf(Color.argb(0xB3, 255, 255, 255),
-                    Color.argb(0x4D, 255, 255, 255),
-                    Color.argb(0x66, 255, 255, 255))
-                else intArrayOf(Color.argb(0x59, 60, 60, 67),
-                    Color.argb(0x33, 60, 60, 67),
-                    Color.argb(0x40, 60, 60, 67)),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.4f * density
-            val inset = paint.strokeWidth / 2f
-            val edge = RectF(rect).apply { inset(inset, inset) }
-            val edgePath = Path()
-            if (radii != null) {
-                val r2 = FloatArray(8) { (radii[it] - inset).coerceAtLeast(0f) }
-                edgePath.addRoundRect(edge, r2, Path.Direction.CW)
-            } else edgePath.addRoundRect(edge,
-                (radius - inset).coerceAtLeast(0f), (radius - inset).coerceAtLeast(0f),
-                Path.Direction.CW)
-            canvas.drawPath(edgePath, paint)
-            // 5) 内侧第二道高光（玻璃厚度感），只在上半部
-            paint.shader = LinearGradient(0f, b.top.toFloat(), 0f,
-                b.top + b.height() * 0.5f,
-                intArrayOf(Color.argb(if (dark) 0x59 else 0x99, 255, 255, 255),
-                    Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
-            paint.strokeWidth = 1f * density
-            val inner = RectF(rect).apply { inset(2.2f * density, 2.2f * density) }
-            val innerPath = Path()
-            if (radii != null) {
-                val r3 = FloatArray(8) { (radii[it] - 2.2f * density).coerceAtLeast(0f) }
-                innerPath.addRoundRect(inner, r3, Path.Direction.CW)
-            } else innerPath.addRoundRect(inner,
-                (radius - 2.2f * density).coerceAtLeast(0f),
-                (radius - 2.2f * density).coerceAtLeast(0f), Path.Direction.CW)
-            canvas.drawPath(innerPath, paint)
-            paint.shader = null
         }
 
         override fun setAlpha(alpha: Int) { paint.alpha = alpha }
         override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
         @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
         override fun getOutline(outline: android.graphics.Outline) {
-            outline.setRoundRect(bounds, radius)
+            val b = bounds
+            val r = effectiveRadii(b.width(), b.height())
+            outline.setRoundRect(b, r.maxOrNull() ?: 0f)
         }
     }
 
@@ -200,7 +117,7 @@ object AppleDialog {
 
     /**
      * @param content 自定义内容区（输入框/列表等），放在正文下方
-     * @param buttons 1~2 个横排，3 个以上竖排（苹果 action sheet 式）
+     * @param buttons 1~2 个横排，3 个以上竖排
      */
     fun show(
         activity: Activity,
@@ -216,8 +133,7 @@ object AppleDialog {
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassBackground(activity, 28)
-            elevation = dp(24).toFloat()
+            background = glassBackground(activity, 16)
             clipToOutline = true
         }
         val head = LinearLayout(activity).apply {
@@ -225,12 +141,11 @@ object AppleDialog {
             setPadding(dp(24), dp(22), dp(24), dp(18))
         }
         if (title != null) head.addView(TextView(activity).apply {
-            text = title; textSize = 19f; typeface = Typeface.DEFAULT_BOLD
+            text = title; textSize = 17f; typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER; setTextColor(titleColor(activity))
-            letterSpacing = -0.01f
         })
         if (message != null) head.addView(TextView(activity).apply {
-            text = message; textSize = 14.5f; gravity = Gravity.CENTER
+            text = message; textSize = 14f; gravity = Gravity.CENTER
             setTextColor(messageColor ?: bodyColor(activity))
             setLineSpacing(0f, 1.4f)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (title != null) dp(8) else 0 })
@@ -242,7 +157,7 @@ object AppleDialog {
 
         val dialog = Dialog(activity)
         fun hairline(horizontal: Boolean) = View(activity).apply {
-            setBackgroundColor(if (dark) 0x33FFFFFF else 0x1F000000)
+            setBackgroundColor(hairlineColor(activity))
             layoutParams = if (horizontal) LinearLayout.LayoutParams(-1, 1)
                 else LinearLayout.LayoutParams(1, -1)
         }
@@ -252,7 +167,7 @@ object AppleDialog {
             setTextColor(when {
                 b.destructive -> 0xFFFF3B30.toInt()
                 dark -> 0xFF0A84FF.toInt()
-                else -> 0xFF007AFF.toInt()
+                else -> 0xFF0071E3.toInt()
             })
             setPadding(dp(12), dp(15), dp(12), dp(15))
             isClickable = true
@@ -282,16 +197,12 @@ object AppleDialog {
             setGravity(Gravity.CENTER)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             attributes = attributes.apply { dimAmount = 0.32f }
-            if (Build.VERSION.SDK_INT >= 31) {
-                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                setBackgroundBlurRadius(dp(28))
-            }
         }
         dialog.show()
-        // 液态入场：小幅过冲缩放+淡入
-        card.alpha = 0f; card.scaleX = 0.92f; card.scaleY = 0.92f
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380)
-            .setInterpolator(OvershootInterpolator(1.6f)).start()
+        // 入场：200ms 淡入 + 上移 8dp，无弹性
+        card.alpha = 0f; card.translationY = dp(8).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(200)
+            .setInterpolator(DecelerateInterpolator()).start()
         return dialog
     }
 }

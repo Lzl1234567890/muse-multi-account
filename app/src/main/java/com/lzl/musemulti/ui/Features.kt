@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,17 +16,11 @@ import com.lzl.musemulti.data.Account
 import com.lzl.musemulti.data.AccountRepository
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * 1.7 新增：额度手动记录 / 每号独立代理 / 加密备份 / 项目看板。
- * UI 全部走 AppleDialog 液态玻璃。备份只含账号元数据与看板，
- * 不含 Cookie/登录态（导出登录态等于导出账号本身，绝不做）。
+ * UI 走 AppleDialog 精简扁平。普通备份只含账号元数据与看板，不含登录态；
+ * 登录态搬家走单独的单账号加密搬家包（见 MovePack，红字警告+强密码）。
  */
 object Features {
     private var boardOverlay: View? = null
@@ -112,9 +105,9 @@ object Features {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
             setPadding(dp(activity, 20), dp(activity, 48), dp(activity, 20), dp(activity, 24))
-            background = AppleDialog.glassBackground(activity, 28, alpha = 0xE6,
-                radii = floatArrayOf(0f,0f, dp(activity,28).toFloat(),dp(activity,28).toFloat(),
-                    dp(activity,28).toFloat(),dp(activity,28).toFloat(), 0f,0f))
+            background = AppleDialog.glassBackground(activity, 16,
+                radii = floatArrayOf(0f,0f, dp(activity,16).toFloat(),dp(activity,16).toFloat(),
+                    dp(activity,16).toFloat(),dp(activity,16).toFloat(), 0f,0f))
         }
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -122,7 +115,7 @@ object Features {
         header.addView(TextView(activity).apply {
             text = "‹"; textSize = 26f; gravity = Gravity.CENTER
             setTextColor(AppleDialog.titleColor(activity))
-            background = AppleDialog.glassBackground(activity, 22, alpha = 0xB3)
+            background = AppleDialog.glassBackground(activity, 16)
             GlassUi.pressScale(this)
             setOnClickListener { closeBoard() }
         }, LinearLayout.LayoutParams(dp(activity, 44), dp(activity, 44)))
@@ -132,8 +125,8 @@ object Features {
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(activity, 12) })
         header.addView(TextView(activity).apply {
             text = L.t("＋ 新任务", "+ New task"); textSize = 15f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xFF0A84FF.toInt()); setPadding(dp(activity,12), dp(activity,8), dp(activity,12), dp(activity,8))
-            background = AppleDialog.glassBackground(activity, 18, alpha = 0xB3)
+            setTextColor(AppleDialog.accent(activity)); setPadding(dp(activity,12), dp(activity,8), dp(activity,12), dp(activity,8))
+            background = AppleDialog.glassBackground(activity, 12)
             GlassUi.pressScale(this)
             setOnClickListener { addTask(activity, accounts) { renderBoard(activity, panel, accounts, dark) } }
         })
@@ -168,7 +161,7 @@ object Features {
                 val card = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11))
-                    background = AppleDialog.glassBackground(activity, 18, alpha = 0xB3)
+                    background = AppleDialog.glassBackground(activity, 12)
                 }
                 card.addView(TextView(activity).apply {
                     text = t.optString("title"); textSize = 15f
@@ -218,38 +211,17 @@ object Features {
         .put("accounts", JSONArray().apply {
             accounts.forEach { a -> put(JSONObject()
                 .put("name", a.name).put("note", a.note).put("pinned", a.pinned)
-                .put("quota", a.quota).put("quotaReset", a.quotaReset).put("proxy", a.proxy)) }
+                .put("quota", a.quota).put("quotaReset", a.quotaReset).put("proxy", a.proxy)
+                .put("siteUrl", a.siteUrl).put("siteName", a.siteName)) }
         })
         .put("tasks", loadTasks(context)).toString()
 
-    fun encrypt(plaintext: String, password: String): ByteArray {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(password, salt), GCMParameterSpec(128, iv))
-        val data = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        return JSONObject().put("v", 1)
-            .put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
-            .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
-            .toString().toByteArray(Charsets.UTF_8)
-    }
+    /** 加密信封统一走 MovePack（AES-256-GCM + PBKDF2），普通备份保持 v1 格式。 */
+    fun encrypt(plaintext: String, password: String): ByteArray =
+        MovePack.encrypt(plaintext, password)
 
-    fun decrypt(bytes: ByteArray, password: String): String {
-        val o = JSONObject(String(bytes, Charsets.UTF_8))
-        val salt = Base64.decode(o.getString("salt"), Base64.NO_WRAP)
-        val iv = Base64.decode(o.getString("iv"), Base64.NO_WRAP)
-        val data = Base64.decode(o.getString("data"), Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(password, salt), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(data), Charsets.UTF_8)
-    }
-
-    private fun key(password: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
-        val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        return SecretKeySpec(bytes, "AES")
-    }
+    fun decrypt(bytes: ByteArray, password: String): String =
+        MovePack.decrypt(bytes, password)
 
     /** 导入：同名账号跳过，新账号按备份重建元数据（登录需自己重新登）。返回新建数。 */
     fun importPlaintext(activity: Activity, repo: AccountRepository, plaintext: String): Int {
@@ -261,7 +233,15 @@ object Features {
             val a = arr.getJSONObject(i)
             val name = a.optString("name").trim()
             if (name.isEmpty() || name in existing) continue
-            val r = repo.addResult(name)
+            // 旧备份无站点字段默认 Muse；站点值校验不过也回落 Muse，不建脏站点
+            val siteUrl = (com.lzl.musemulti.data.SiteValidator.validate(
+                a.optString("siteUrl")) as? com.lzl.musemulti.data.SiteValidator.Result.Ok)?.url
+                ?: com.lzl.musemulti.data.Site.DEFAULT_URL
+            val siteName = a.optString("siteName").trim().take(30)
+                .ifBlank { com.lzl.musemulti.data.Site.presetFor(siteUrl)?.name
+                    ?: com.lzl.musemulti.data.Site.hostOf(siteUrl)
+                    ?: com.lzl.musemulti.data.Site.DEFAULT_NAME }
+            val r = repo.addResult(name, siteUrl, siteName)
             if (r is AccountRepository.AddResult.Ok) {
                 repo.update(r.account.id, note = a.optString("note"),
                     pinned = a.optBoolean("pinned"), quota = a.optString("quota"),

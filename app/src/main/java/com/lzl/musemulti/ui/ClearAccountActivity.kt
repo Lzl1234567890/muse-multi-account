@@ -10,6 +10,7 @@ import android.webkit.WebStorage
 import androidx.appcompat.app.AppCompatActivity
 import com.lzl.musemulti.data.AccountRepository
 import com.lzl.musemulti.data.AccountState
+import com.lzl.musemulti.data.OpenLog
 import com.lzl.musemulti.data.SlotOwner
 import com.lzl.musemulti.web.MuseWebView
 import java.io.File
@@ -35,66 +36,69 @@ abstract class ClearAccountActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val repository = AccountRepository(this)
         val accountId = intent.getStringExtra(AccountActivity.EXTRA_ACCOUNT_ID)
-        val account = repository.list().firstOrNull { it.id == accountId && it.slot == slot }
+        val account = try {
+            repository.list().firstOrNull { it.id == accountId && it.slot == slot }
+        } catch (e: Exception) {
+            OpenLog.log(this, "acc$slot clearLookupFail ${e.javaClass.simpleName}")
+            null
+        }
 
         if (account == null) {
             // 账号不存在或索引异常：什么都不删，回主界面（索引异常会在那里提示）。
             finishToMain(deletedName = null, failedName = null)
             return
         }
-        // 清理前独立交叉校验槽位归属标记（GPT 审查 01）：索引槽号与标记
-        // 对不上时绝不进入清理分支，保留全部数据回主界面暂停处理。
-        if (!SlotOwner.verify(this, account)) {
-            finishToMain(deletedName = null, failedName = account.name)
-            return
-        }
-
-        // 先用官方 API 清：WebStorage（LocalStorage/IndexedDB 等）、缓存。
-        val webView = MuseWebView.create(this)
-        webView.clearCache(true)
-        webView.clearHistory()
-        webView.clearFormData()
-        webView.clearSslPreferences()
-        webView.destroy()
-
-        // Cookie 清除是异步的：等回调确认完成，超时则按失败处理（不释放槽位）。
-        // 回调参数只表示「是否实际移除了 Cookie」：原本就没有 Cookie 的空账号
-        // 完成时也返回 false，不能当失败，否则空账号永远删不掉。
         val handler = Handler(Looper.getMainLooper())
-        val timeout = Runnable { onCookiesCleared(repository, account.id, account.name, cookieDone = false) }
-        handler.postDelayed(timeout, COOKIE_CLEAR_TIMEOUT_MS)
-        CookieManager.getInstance().removeAllCookies {
+        val timeout = Runnable {
+            if (!finished && !isFinishing && !isDestroyed) {
+                finishToMain(deletedName = null, failedName = account.name)
+            }
+        }
+        try {
+            // 归属不符或独立 WebView 初始化失败时，绝不清理默认目录。
+            check(SlotOwner.verify(this, account))
+            val webView = MuseWebView.create(this)
+            try {
+                webView.clearCache(true)
+                webView.clearHistory()
+                webView.clearFormData()
+                webView.clearSslPreferences()
+            } finally {
+                webView.destroy()
+            }
+
+            val cookies = CookieManager.getInstance()
+            check(handler.postDelayed(timeout, COOKIE_CLEAR_TIMEOUT_MS))
+            cookies.removeAllCookies {
+                if (finished || isFinishing || isDestroyed) return@removeAllCookies
+                handler.removeCallbacks(timeout)
+                // 回调值为 false 也可能只是原来就没有 Cookie，必须核验实际状态。
+                val removed = try {
+                    cookies.flush()
+                    !cookies.hasCookies() && SlotOwner.verify(this, account) &&
+                        clearProfile(repository, account.id)
+                } catch (e: Exception) {
+                    OpenLog.log(this, "acc$slot clearProfileFail ${e.javaClass.simpleName}")
+                    false
+                }
+                if (removed) finishToMain(deletedName = account.name, failedName = null)
+                else finishToMain(deletedName = null, failedName = account.name)
+            }
+        } catch (e: Exception) {
             handler.removeCallbacks(timeout)
-            CookieManager.getInstance().flush()
-            onCookiesCleared(repository, account.id, account.name, cookieDone = true)
+            OpenLog.log(this, "acc$slot clearStartFail ${e.javaClass.simpleName}")
+            finishToMain(deletedName = null, failedName = account.name)
         }
     }
 
-    private fun onCookiesCleared(
-        repository: AccountRepository,
-        accountId: String,
-        accountName: String,
-        cookieDone: Boolean
-    ) {
-        if (finished) return
-        // 删除超时或仍有 Cookie：停止进一步目录清理与槽位释放，保留账号防串号。
-        if (!cookieDone || CookieManager.getInstance().hasCookies()) {
-            finishToMain(deletedName = null, failedName = accountName)
-            return
-        }
+    private fun clearProfile(repository: AccountRepository, accountId: String): Boolean {
         WebStorage.getInstance().deleteAllData()
         // 只清本槽位缓存目录，绝不删共享 WebView 目录。
-        val cacheGone = deleteAndVerify(File(cacheDir, "webview_acc$slot"))
+        if (!deleteAndVerify(File(cacheDir, "webview_acc$slot"))) return false
         // 先同步清恢复地址并核验，再删账号记录。
-        val stateGone = AccountState.clearSlot(this, slot)
-        val dirGone = deleteAndVerify(File(dataDir, "app_webview_acc$slot"))
-
-        if (cacheGone && stateGone && dirGone && repository.remove(accountId)) {
-            finishToMain(deletedName = accountName, failedName = null)
-        } else {
-            // 清除未验证通过：保留账号与槽位，提示重试，防新账号串旧会话。
-            finishToMain(deletedName = null, failedName = accountName)
-        }
+        if (!AccountState.clearSlot(this, slot)) return false
+        if (!deleteAndVerify(File(dataDir, "app_webview_acc$slot"))) return false
+        return repository.remove(accountId)
     }
 
     /** 删除目录并确认不存在；文件被占用时短暂重试。 */
@@ -114,7 +118,7 @@ abstract class ClearAccountActivity : AppCompatActivity() {
         startActivity(Intent(this, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_DELETED_NAME, deletedName)
             .putExtra(MainActivity.EXTRA_DELETE_FAILED_NAME, failedName)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
         // 本进程的 WebView 引擎状态已随账号作废，直接结束进程。
         Process.killProcess(Process.myPid())

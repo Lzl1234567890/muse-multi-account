@@ -23,13 +23,23 @@ data class Account(
     val quota: String = "",
     val quotaReset: String = "",
     /** 本账号独立代理 协议://主机:端口，空=直连。 */
-    val proxy: String = ""
+    val proxy: String = "",
+    /** 是否已在该账号里登录成功。新添加=false（未登录），登录成功后自动标记；旧数据无此字段按已登录处理。 */
+    val loggedIn: Boolean = false,
+    /** 站点（1.8.0 自定义隔离站点）：建好锁死，UI 不提供修改。旧数据无字段默认 Muse。 */
+    val siteUrl: String = Site.DEFAULT_URL,
+    val siteName: String = Site.DEFAULT_NAME
 ) {
+    /** 恢复浏览历史和账号元数据都要核实同一次分配。 */
+    fun matchesAllocation(ownerId: String?, ownerSlot: Int, ownerGeneration: Long): Boolean =
+        generation != 0L && id == ownerId && slot == ownerSlot && generation == ownerGeneration
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("slot", slot)
         .put("createdAt", createdAt).put("lastUsedAt", lastUsedAt)
         .put("generation", generation).put("note", note).put("pinned", pinned)
-        .put("quota", quota).put("quotaReset", quotaReset).put("proxy", proxy)
+        .put("quota", quota).put("quotaReset", quotaReset).put("proxy", proxy).put("loggedIn", loggedIn)
+        .put("siteUrl", siteUrl).put("siteName", siteName)
 
     companion object {
         const val MAX_ACCOUNTS = 20
@@ -44,7 +54,10 @@ data class Account(
             pinned = o.optBoolean("pinned", false),
             quota = o.optString("quota", ""),
             quotaReset = o.optString("quotaReset", ""),
-            proxy = o.optString("proxy", "")
+            proxy = o.optString("proxy", ""),
+            loggedIn = o.optBoolean("loggedIn", true),
+            siteUrl = o.optString("siteUrl", Site.DEFAULT_URL).ifBlank { Site.DEFAULT_URL },
+            siteName = o.optString("siteName", Site.DEFAULT_NAME).ifBlank { Site.DEFAULT_NAME }
         )
     }
 }

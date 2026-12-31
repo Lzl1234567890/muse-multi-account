@@ -4,6 +4,7 @@ import android.app.Application
 import android.webkit.WebView
 import com.lzl.musemulti.ui.Extras
 import com.lzl.musemulti.ui.L
+import com.lzl.musemulti.data.OpenLog
 
 /**
  * 隔离核心：
@@ -22,22 +23,47 @@ import com.lzl.musemulti.ui.L
  * - 主进程不设置后缀、也从不创建 WebView，不存在默认 Profile 被误用的问题。
  */
 class MuseMultiApp : Application() {
+    companion object {
+        /**
+         * setDataDirectorySuffix 失败标志（1.7.12）：非空时绝不许创建 WebView——
+         * 后缀没设上就建 WebView 会落入默认目录，与其他账号串号。
+         * MuseWebView.create 统一拦截，账号页弹明原因而不是进程闪退。
+         */
+        @Volatile var webViewInitError: String? = null
+    }
+
     override fun onCreate() {
         super.onCreate()
-        L.init(this)
-        Extras.applyTheme(this)
-        // setDataDirectorySuffix 必须在任何 WebView 相关调用之前（包括
-        // setWebContentsDebuggingEnabled），否则 WebView 内部可能已按默认目录
-        // 初始化，之后再设后缀会抛异常导致账号进程闪退。顺序不可调换。
+        // setDataDirectorySuffix 必须在任何其他初始化之前（1.7.10）：
+        // 语言/主题读取、AppCompat 静态初始化都排在它后面，杜绝任何
+        // 提前触碰 WebView 引擎导致后缀设置抛异常、账号进程一启动就闪退
+        // （表现为点账号窗口缩放一下又弹回主界面、无任何弹窗）。
         val processName = getProcessName() // API 28+
+        OpenLog.log(this, "appCreate $processName")
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            OpenLog.log(this, "CRASH $processName\n" + e.stackTraceToString().take(3000))
+            prev?.uncaughtException(t, e)
+        }
         val suffix = processName.substringAfterLast(':', "")
         if (suffix.startsWith("acc")) {
-            WebView.setDataDirectorySuffix(suffix)
-            // 正式版关闭 WebView 调试：debuggable 构建默认开启网页调试，
-            // 有设备调试权限的一方能查看/修改页面。登录态应用不需要它。
-            // 只在账号进程、设好独立目录之后调用；主进程不碰 WebView，
-            // 避免主进程先按默认目录初始化 WebView 引擎。
-            WebView.setWebContentsDebuggingEnabled(false)
+            // 兜底（1.7.12，审查根因1）：后缀设置会真正加载 WebView provider 并启动
+            // Chromium，provider 更新中/被禁用、数据目录被旧进程占用时抛异常。
+            // 旧版无包裹，进程死在 Application 阶段、Activity 根本没创建，
+            // 表现为点账号直接退出、无弹窗。现捕获后置标志，账号页弹明原因；
+            // 绝不吞异常后按默认目录建 WebView（会串号，MuseWebView.create 拦截）。
+            // 原 setWebContentsDebuggingEnabled(false) 已删：release 非 debuggable
+            // 默认关调试，多这一步只多一个加载 provider 的崩溃点。
+            OpenLog.log(this, "suffixBefore $suffix")
+            runCatching { WebView.setDataDirectorySuffix(suffix) }
+                .onSuccess { OpenLog.log(this, "suffixOk $suffix") }
+                .onFailure { e ->
+                    webViewInitError = "${e.javaClass.name}: ${e.message ?: ""}"
+                    OpenLog.log(this, "suffixFail $suffix\n" + e.stackTraceToString().take(3000))
+                }
         }
+        // 语言/主题偏好读取失败绝不拖垮账号进程。
+        runCatching { L.init(this) }
+        runCatching { Extras.applyTheme(this) }
     }
 }

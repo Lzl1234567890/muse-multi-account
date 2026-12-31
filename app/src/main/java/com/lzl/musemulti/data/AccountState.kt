@@ -27,6 +27,7 @@ object AccountState {
     private const val KEY_LAST_URL = "last_url"
     private const val KEY_MIGRATED = "migrated"
     private const val KEY_OWNER = "resume_owner"
+    private const val KEY_SITE_WARN = "site_warn_seen"
 
     private fun mainPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences("account_state_main", Context.MODE_PRIVATE)
@@ -61,21 +62,23 @@ object AccountState {
 
     // ---- 槽位进程：本账号上次页面 ----
 
-    /** 备用地址校验：只接受 Muse 的 HTTPS 主域/子域，去掉 query 与片段。 */
-    fun safeRestoreUrl(value: String?): String? {
+    /** 备用地址校验：只接受该账号站点的 HTTPS 主域/子域，去掉 query 与片段。 */
+    fun safeRestoreUrl(value: String?, allowedHost: String = "muse.ai"): String? {
         if (value == null || value.length > 8192) return null
         val uri = runCatching { java.net.URI.create(value) }.getOrNull() ?: return null
         if (!"https".equals(uri.scheme, true) || uri.host == null ||
             uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443)) return null
         val host = uri.host.lowercase(java.util.Locale.ROOT)
-        if (host != "muse.ai" && !host.endsWith(".muse.ai")) return null
+        val allowed = allowedHost.lowercase(java.util.Locale.ROOT)
+        if (host != allowed && !host.endsWith(".$allowed")) return null
         val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         if (path.length > 2048) return null
         return "https://$host$path"
     }
 
-    fun saveLastUrl(context: Context, slot: Int, accountId: String, url: String) {
-        val safe = safeRestoreUrl(url) ?: return
+    fun saveLastUrl(context: Context, slot: Int, accountId: String, url: String,
+                    allowedHost: String = "muse.ai") {
+        val safe = safeRestoreUrl(url, allowedHost) ?: return
         slotPrefs(context, slot).edit()
             .putString(KEY_OWNER, accountId)
             .putString(KEY_LAST_URL, safe)
@@ -83,7 +86,8 @@ object AccountState {
             .commit() // 同步落盘，进程被杀不丢
     }
 
-    fun lastUrl(context: Context, slot: Int, accountId: String): String? {
+    fun lastUrl(context: Context, slot: Int, accountId: String,
+                allowedHost: String = "muse.ai"): String? {
         val prefs = slotPrefs(context, slot)
         val owner = prefs.getString(KEY_OWNER, null)
         if (owner != null && owner != accountId) {
@@ -96,7 +100,7 @@ object AccountState {
             // 首次升级：从旧共享文件迁移本槽位的值，之后不再读旧文件。
             value = legacyPrefs(context).getString("last_url_$slot", null)
         }
-        val clean = safeRestoreUrl(value)
+        val clean = safeRestoreUrl(value, allowedHost)
         val committed = if (owner == null || (value != null && value != clean)) {
             prefs.edit().putBoolean(KEY_MIGRATED, true)
                 .putString(KEY_OWNER, accountId)
@@ -113,6 +117,14 @@ object AccountState {
         val key = "last_url_$slot"
         if (!legacy.contains(key)) return true
         return legacy.edit().remove(key).commit() && !legacy.contains(key)
+    }
+
+    // ---- 槽位进程：自定义站点首次打开的域名核对提醒（只弹一次） ----
+    fun siteWarnSeen(context: Context, slot: Int, accountId: String): Boolean =
+        slotPrefs(context, slot).getString(KEY_SITE_WARN, null) == accountId
+
+    fun markSiteWarnSeen(context: Context, slot: Int, accountId: String) {
+        slotPrefs(context, slot).edit().putString(KEY_SITE_WARN, accountId).commit()
     }
 
     /** 删号时清本槽位状态并补查旧键；置迁移标记，防槽位复用后读回旧账号地址。 */

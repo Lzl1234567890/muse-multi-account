@@ -43,7 +43,7 @@ class AccountProvider : ContentProvider() {
 
     private sealed interface LoadResult {
         data class Ok(val accounts: List<Account>) : LoadResult
-        data class Corrupt(val reason: String) : LoadResult
+        data class Corrupt(val reason: String, val ownershipConflict: Boolean = false) : LoadResult
     }
 
     override fun onCreate(): Boolean = true
@@ -75,14 +75,22 @@ class AccountProvider : ContentProvider() {
                     )
                     val now = System.currentTimeMillis()
                     val generation = newGeneration()
+                    // 站点建好锁死（1.8.0）；传入值再校验一遍，不合规回落 Muse 防脏数据
+                    val siteUrl = extras?.getString(KEY_SITE_URL)
+                        ?.let { (SiteValidator.validate(it) as? SiteValidator.Result.Ok)?.url }
+                        ?: Site.DEFAULT_URL
+                    val siteName = extras?.getString(KEY_SITE_NAME)
+                        ?.trim()?.take(30)?.takeIf { it.isNotEmpty() && it.none { c -> c.isISOControl() } }
+                        ?: Site.presetFor(siteUrl)?.name ?: Site.hostOf(siteUrl) ?: Site.DEFAULT_NAME
                     val account = Account(
-                        UUID.randomUUID().toString(), name, slot, now, now, generation
+                        UUID.randomUUID().toString(), name, slot, now, now, generation,
+                        loggedIn = false, siteUrl = siteUrl, siteName = siteName
                     )
                     // 先落归属标记再写索引：标记写失败不分配；
                     // 索引写失败则撤掉刚写的标记，撤不掉时该槽位被
                     // 孤儿标记挡住不再分配，宁可少一个槽位也不串号。
                     if (!SlotOwner.writeNew(
-                            context!!, SlotOwner.Marker(account.id, generation, slot)
+                            context!!, SlotOwner.Marker(account.id, generation, slot), account
                         )
                     ) {
                         return errorBundle(L.t("保存槽位归属标记失败，未添加", "Failed to save slot marker; not added"))
@@ -137,7 +145,9 @@ class AccountProvider : ContentProvider() {
                             extras.getBoolean(KEY_PINNED) else target.pinned,
                         quota = extras?.getString(KEY_QUOTA) ?: target.quota,
                         quotaReset = extras?.getString(KEY_QUOTA_RESET) ?: target.quotaReset,
-                        proxy = extras?.getString(KEY_PROXY) ?: target.proxy
+                        proxy = extras?.getString(KEY_PROXY) ?: target.proxy,
+                        loggedIn = if (extras?.containsKey(KEY_LOGGED_IN) == true)
+                            extras.getBoolean(KEY_LOGGED_IN) else target.loggedIn
                     )
                     if (!save(accounts.map { if (it.id == id) updated else it }))
                         errorBundle(L.t("保存失败", "Save failed"))
@@ -175,47 +185,33 @@ class AccountProvider : ContentProvider() {
     }
 
 
-    /**
-     * 恢复层（1.7.7，账号消失事故）：索引丢失/损坏/被写空时，
-     * 先用上一版备份 accounts.json.bak 恢复；备份也没有就按每槽
-     * 独立归属标记重建索引（ID+代次+槽号都在标记里，登录态在
-     * 各槽 WebView 目录里没动）。恢复成功立即落盘，账号回来。
-     * 只有真·首次安装（无索引、无备份、无标记、无旧数据）才返回空。
+    /** 恢复时按现有归属标记确定账号集合，备份只补充同一次分配的元数据。
+     * 旧版备份可能漏掉刚添加的账号，也可能还包含已删除的账号。
      */
     private fun load(): LoadResult {
         val first = loadRaw()
+        if (first is LoadResult.Corrupt && first.ownershipConflict) return first
         if (first is LoadResult.Ok && first.accounts.isNotEmpty()) return first
-        val hasOldData = orphanedSlots(emptyList()).isNotEmpty() ||
-            SlotOwner.anyMarkerExists(context!!)
-        if (first is LoadResult.Ok && !hasOldData) return first
-        // 1) 备份恢复
+        val occupied = orphanedSlots(emptyList())
+        if (first is LoadResult.Ok && occupied.isEmpty()) return first
         val bak = File(storeFile.parentFile, "accounts.json.bak")
-        if (bak.exists()) {
-            val bakText = runCatching { bak.readText() }.getOrNull()
-            val bakAccounts = bakText?.let { parseIndex(it) }
-            if (!bakAccounts.isNullOrEmpty() &&
-                IndexValidator.validate(bakAccounts) == null) {
-                val checked = crossCheckOwnership(bakAccounts)
-                if (checked is LoadResult.Ok && checked.accounts.isNotEmpty()) {
-                    save(checked.accounts)
-                    return checked
-                }
-            }
+        val backup = runCatching { parseIndex(bak.readText()) }.getOrNull()
+            ?.takeIf { IndexValidator.validate(it) == null }
+        if (occupied.isEmpty() && backup?.isEmpty() != true) {
+            return first
         }
-        // 2) 按归属标记重建（名称标记里没有，先用占位名，用户可长按备注/改名外加识别）
-        val rebuilt = (0 until Account.MAX_ACCOUNTS).mapNotNull { slot ->
-            (SlotOwner.read(context!!, slot) as? SlotOwner.ReadResult.Ok)?.marker?.let { m ->
-                Account(m.accountId,
-                    L.t("账号 ${slot + 1}（已恢复）", "Account ${slot + 1} (recovered)"),
-                    slot, System.currentTimeMillis(), System.currentTimeMillis(),
-                    m.generation)
-            }
+        // 不用历史备份补写缺失的标记，否则会把已删除的账号重新分配给这个槽位。
+        val rebuilt = occupied.map { slot ->
+            val owner = SlotOwner.read(context!!, slot, forRecovery = true) as? SlotOwner.ReadResult.Ok
+                ?: return LoadResult.Corrupt(L.t("无法确认槽位 ${slot + 1} 的归属", "Cannot verify owner of slot ${slot + 1}"))
+            owner.recover(backup.orEmpty())
+                ?: return LoadResult.Corrupt(L.t("无法确认槽位 ${slot + 1} 的站点，请保留原数据", "Cannot verify the site of slot ${slot + 1}. Keep the original data."))
         }
-        if (rebuilt.isNotEmpty() && IndexValidator.validate(rebuilt) == null) {
-            save(rebuilt)
-            return LoadResult.Ok(rebuilt)
+        IndexValidator.validate(rebuilt)?.let { return LoadResult.Corrupt(it) }
+        if (!save(rebuilt)) {
+            return LoadResult.Corrupt(L.t("恢复的账号索引保存失败", "Could not save the recovered index"))
         }
-        return first
+        return LoadResult.Ok(rebuilt)
     }
 
     private fun parseIndex(text: String): List<Account>? = runCatching {
@@ -229,7 +225,9 @@ class AccountProvider : ContentProvider() {
                 generation = if (o.has("generation")) o.getLong("generation") else 0L,
                 note = o.optString("note", ""), pinned = o.optBoolean("pinned", false),
                 quota = o.optString("quota", ""), quotaReset = o.optString("quotaReset", ""),
-                proxy = o.optString("proxy", ""))
+                proxy = o.optString("proxy", ""), loggedIn = o.optBoolean("loggedIn", true),
+                siteUrl = o.optString("siteUrl", Site.DEFAULT_URL).ifBlank { Site.DEFAULT_URL },
+                siteName = o.optString("siteName", Site.DEFAULT_NAME).ifBlank { Site.DEFAULT_NAME })
         }.sortedBy { it.slot }
     }.getOrNull()
 
@@ -263,7 +261,9 @@ class AccountProvider : ContentProvider() {
                     pinned = o.optBoolean("pinned", false),
                     quota = o.optString("quota", ""),
                     quotaReset = o.optString("quotaReset", ""),
-                    proxy = o.optString("proxy", "")
+                    proxy = o.optString("proxy", ""), loggedIn = o.optBoolean("loggedIn", true),
+                    siteUrl = o.optString("siteUrl", Site.DEFAULT_URL).ifBlank { Site.DEFAULT_URL },
+                    siteName = o.optString("siteName", Site.DEFAULT_NAME).ifBlank { Site.DEFAULT_NAME }
                 )
             }.sortedBy { it.slot }
         }.getOrElse { return LoadResult.Corrupt(L.t("索引文件解析失败", "Failed to parse index file")) }
@@ -286,7 +286,8 @@ class AccountProvider : ContentProvider() {
                     // 只有 ID 对不上（槽号对调/串号风险）才判定冲突暂停。
                     if (read.marker.accountId != account.id) {
                         return LoadResult.Corrupt(
-                            L.t("槽位 ${account.slot} 归属冲突（索引与标记不一致）", "Slot ${account.slot} ownership conflict (index and marker differ)")
+                            L.t("槽位 ${account.slot} 归属冲突（索引与标记不一致）", "Slot ${account.slot} ownership conflict (index and marker differ)"),
+                            ownershipConflict = true
                         )
                     }
                     if (account.generation != read.marker.generation) migrated = true
@@ -343,7 +344,7 @@ class AccountProvider : ContentProvider() {
     }
 
     /**
-     * 原子写并保留上一版备份；写失败返回 false，调用方不得假装成功。
+     * 原子写主索引，回读通过后再同步备份，保证新增、删除和站点信息同步。
      * 临时文件写满 fsync 后原子替换；替换失败保留旧索引原样返回失败，
      * 绝不回退成直接打开正式文件写入（GPT 审查 02：中断会截断旧文件）。
      */
@@ -352,18 +353,9 @@ class AccountProvider : ContentProvider() {
         val text = arr.toString()
         // 先校验待写内容本身可解析，再动磁盘。
         runCatching { JSONArray(text) }.getOrElse { return false }
-        val bak = File(storeFile.parentFile, "accounts.json.bak")
-        if (storeFile.exists()) {
-            // 备份也走原子写；但旧索引已损坏/为空而新内容有账号时，
-            // 不许拿坏文件覆盖掉好备份（恢复时全靠它）。
-            val oldText = runCatching { storeFile.readText() }.getOrNull() ?: return false
-            val oldUsable = parseIndex(oldText)?.isNotEmpty() == true
-            if ((oldUsable || accounts.isEmpty()) &&
-                !SlotOwner.writeAtomically(bak, oldText)) return false
-        }
         if (!SlotOwner.writeAtomically(storeFile, text)) return false
         // 写后回读校验，确认落盘内容可解析且 ID/槽号/代次与预期一致。
-        return runCatching {
+        val verified = runCatching {
             val reread = JSONArray(storeFile.readText())
             reread.length() == accounts.size &&
                 List(reread.length()) { i ->
@@ -375,6 +367,10 @@ class AccountProvider : ContentProvider() {
                 } == accounts.sortedWith(compareByDescending<Account> { it.pinned }.thenBy { it.slot })
                     .map { Triple(it.id, it.slot, it.generation) }
         }.getOrDefault(false)
+        if (!verified) return false
+        // 主索引已经提交，备份失败时保留原备份，不能让添加方撤销已生效的标记。
+        SlotOwner.writeAtomically(File(storeFile.parentFile, "accounts.json.bak"), text)
+        return true
     }
 
     // 本 Provider 只用 call()，其余 CRUD 不对外提供。
@@ -396,6 +392,9 @@ class AccountProvider : ContentProvider() {
         const val KEY_QUOTA = "quota"
         const val KEY_QUOTA_RESET = "quotaReset"
         const val KEY_PROXY = "proxy"
+        const val KEY_LOGGED_IN = "loggedIn"
+        const val KEY_SITE_URL = "siteUrl"
+        const val KEY_SITE_NAME = "siteName"
         const val KEY_JSON = "json"
         const val KEY_NAME = "name"
         const val KEY_ID = "id"

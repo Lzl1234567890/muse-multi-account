@@ -7,25 +7,25 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
         <ImageView android:id="@+id/btn_menu" android:layout_width="52dp" android:layout_height="52dp"
-            android:background="@drawable/bg_glass_circle" android:elevation="0dp" android:translationZ="0dp" android:clipToOutline="true" android:src="@drawable/ic_menu_circle" android:contentDescription="功能菜单"
+            android:background="@drawable/bg_circle" android:elevation="0dp" android:translationZ="0dp" android:clipToOutline="true" android:src="@drawable/ic_menu_circle" android:contentDescription="功能菜单"
             />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="16dp" android:id="@+id/main_title" android:text="账号" android:textSize="34sp"
+            android:layout_marginStart="16dp" android:id="@+id/main_title" android:text="账号" android:textSize="32sp"
             android:textStyle="bold" android:letterSpacing="-0.02" android:textColor="@color/on_surface" />
     </LinearLayout>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp" android:layout_marginStart="68dp"
-        android:id="@+id/main_subtitle" android:text="点名字切换 · 登录态只存本机" android:textSize="15sp" android:textColor="@color/muted" />
+        android:id="@+id/main_subtitle" android:text="点名字切换 · 登录态只存本机" android:textSize="13sp" android:textColor="@color/muted" />
     <EditText android:id="@+id/search_input" android:layout_width="match_parent"
         android:layout_height="48dp" android:layout_marginTop="18dp"
-        android:background="@drawable/bg_input" android:hint="🔍 搜索账号"
+        android:background="@drawable/bg_input" android:hint="搜索账号"
         android:imeOptions="actionSearch" android:inputType="text"
         android:maxLines="1" android:paddingHorizontal="18dp"
         android:textColor="@color/on_surface" android:textColorHint="@color/muted"
         android:textSize="16sp" />
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:layout_marginTop="16dp"
-        android:background="@drawable/bg_glass_card" android:clipToOutline="true">
+        android:background="@drawable/bg_card" android:clipToOutline="true">
         <ListView android:id="@+id/account_list" android:layout_width="match_parent"
             android:layout_height="match_parent" android:divider="@drawable/divider_inset"
             android:dividerHeight="1dp" android:paddingVertical="6dp" android:clipToPadding="false"
@@ -35,13 +35,13 @@
             android:padding="32dp" android:visibility="gone">
             <TextView android:layout_width="72dp" android:layout_height="72dp" android:gravity="center"
                 android:text="＋" android:textSize="32sp" android:textColor="@color/primary"
-                android:background="@drawable/bg_glass_circle" />
+                android:background="@drawable/bg_circle" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginTop="20dp" android:id="@+id/empty_title" android:text="还没有账号" android:textSize="20sp"
                 android:textStyle="bold" android:textColor="@color/on_surface" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginTop="8dp" android:gravity="center"
-                android:id="@+id/empty_desc" android:text="点下面「添加账号」，起个名字后登录" android:textSize="15sp" android:textColor="@color/muted" />
+                android:id="@+id/empty_desc" android:text="点下面「添加账号」，起个名字后登录" android:textSize="13sp" android:textColor="@color/muted" />
         </LinearLayout>
     </FrameLayout>
     <TextView android:id="@+id/btn_add" android:layout_width="220dp" android:layout_height="56dp"

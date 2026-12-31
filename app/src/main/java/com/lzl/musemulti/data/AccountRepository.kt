@@ -35,8 +35,13 @@ class AccountRepository(context: Context) {
 
     fun list(): List<Account> = (listResult() as? ListResult.Ok)?.accounts ?: emptyList()
 
-    fun addResult(name: String): AddResult {
-        val extras = Bundle().apply { putString(AccountProvider.KEY_NAME, name) }
+    fun addResult(name: String, siteUrl: String = Site.DEFAULT_URL,
+                  siteName: String = Site.DEFAULT_NAME): AddResult {
+        val extras = Bundle().apply {
+            putString(AccountProvider.KEY_NAME, name)
+            putString(AccountProvider.KEY_SITE_URL, siteUrl)
+            putString(AccountProvider.KEY_SITE_NAME, siteName)
+        }
         val result = resolver.call(uri, AccountProvider.METHOD_ADD, null, extras)
             ?: return AddResult.Error(L.t("账号服务无响应", "Account service not responding"))
         result.getString(AccountProvider.KEY_ERROR)?.let { return AddResult.Error(it) }
@@ -56,7 +61,7 @@ class AccountRepository(context: Context) {
     }
 
     fun update(id: String, note: String? = null, pinned: Boolean? = null,
-               quota: String? = null, quotaReset: String? = null, proxy: String? = null): Boolean {
+               quota: String? = null, quotaReset: String? = null, proxy: String? = null, loggedIn: Boolean? = null): Boolean {
         val extras = Bundle().apply {
             putString(AccountProvider.KEY_ID, id)
             note?.let { putString(AccountProvider.KEY_NOTE, it) }
@@ -64,6 +69,7 @@ class AccountRepository(context: Context) {
             quota?.let { putString(AccountProvider.KEY_QUOTA, it) }
             quotaReset?.let { putString(AccountProvider.KEY_QUOTA_RESET, it) }
             proxy?.let { putString(AccountProvider.KEY_PROXY, it) }
+            loggedIn?.let { putBoolean(AccountProvider.KEY_LOGGED_IN, it) }
         }
         val result = resolver.call(uri, AccountProvider.METHOD_UPDATE, null, extras) ?: return false
         return result.getString(AccountProvider.KEY_ERROR) == null &&

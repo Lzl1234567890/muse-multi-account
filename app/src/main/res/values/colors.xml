@@ -1,17 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- iOS 语义色（浅色）：systemBlue / label / secondaryLabel / separator -->
-    <color name="primary">#007AFF</color>
-    <color name="primary_dark">#0055D4</color>
+    <!-- 精简语义色（浅色）：背景 #F5F5F7 / 白卡 / 发丝线 / 唯一强调蓝 -->
+    <color name="primary">#0071E3</color>
+    <color name="primary_dark">#0058B0</color>
+    <color name="background">#F5F5F7</color>
     <color name="surface">#FFFFFF</color>
-    <color name="on_surface">#000000</color>
+    <color name="on_surface">#1D1D1F</color>
     <color name="muted">#6E6E73</color>
-    <color name="selected">#1A007AFF</color>
+    <color name="selected">#1A0071E3</color>
     <color name="divider">#1F3C3C43</color>
-    <color name="glass_fill_top">#C2FFFFFF</color>
-    <color name="glass_fill_bottom">#8CFFFFFF</color>
-    <color name="glass_stroke">#A6FFFFFF</color>
-    <color name="glass_stroke_outer">#14000000</color>
-    <color name="input_fill">#143C3C43</color>
-    <color name="dialog_bg">#F2F2F7</color>
+    <color name="input_fill">#EDEDF0</color>
+    <color name="dialog_bg">#FFFFFF</color>
 </resources>

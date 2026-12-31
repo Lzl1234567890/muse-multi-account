@@ -2,13 +2,11 @@ package com.lzl.musemulti.ui
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
-import android.os.Environment
 import android.os.Message
 import android.view.View
 import android.webkit.CookieManager
@@ -35,7 +33,9 @@ import com.lzl.musemulti.R
 import com.lzl.musemulti.data.Account
 import com.lzl.musemulti.data.AccountRepository
 import com.lzl.musemulti.data.ExternalUrlPolicy
+import com.lzl.musemulti.data.Site
 import com.lzl.musemulti.data.SlotOwner
+import com.lzl.musemulti.data.OpenLog
 import com.lzl.musemulti.web.MuseWebView
 
 /**
@@ -51,6 +51,7 @@ abstract class AccountActivity : AppCompatActivity() {
     private lateinit var repository: AccountRepository
     private lateinit var drawer: DrawerLayout
     private lateinit var webView: WebView
+    private val downloads = AccountDownloads(this)
     private lateinit var progress: ProgressBar
     private lateinit var errorView: LinearLayout
     private lateinit var titleView: TextView
@@ -61,6 +62,9 @@ abstract class AccountActivity : AppCompatActivity() {
     private var popupDialog: AlertDialog? = null
     private var popupView: WebView? = null
     private var commanderDone = false
+    private var blocked = false // 已弹打不开原因：心跳不写，主界面靠 blocked 标记不重复弹
+    private var pageStarted = false
+    private var reopening = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -70,8 +74,42 @@ abstract class AccountActivity : AppCompatActivity() {
         fileChooserCallback = null
     }
 
+    private var pendingMoveExport: ByteArray? = null
+    private val moveExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val bytes = pendingMoveExport; pendingMoveExport = null
+        if (uri != null && bytes != null) {
+            runCatching { contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                .onSuccess {
+                    Toast.makeText(this, L.t("搬家包已导出。别发聊天软件/云盘，导入完立刻删文件。",
+                        "Move pack exported. Don't send it via chat/cloud; delete it right after importing."),
+                        Toast.LENGTH_LONG).show()
+                }
+                .onFailure {
+                    Toast.makeText(this, L.t("导出失败", "Export failed"), Toast.LENGTH_LONG).show()
+                }
+        }
+        // 用户取消选文件：pendingMoveExport 已清空，不留残留。
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OpenLog.log(this, "acc$slot onCreate")
+        // 全包裹（1.7.10）：onCreate 任何一步抛异常都弹明原因，
+        // 绝不进程闪退装作点了没反应（旧版无弹窗弹回主界面）。
+        runCatching { onCreateInternal(savedInstanceState) }.onFailure { e -> OpenLog.log(this, "acc$slot onCreateFail ${e.javaClass.name}: ${e.message}")
+            runCatching {
+                showOpenBlocked(L.t(
+                    "账号页启动失败：${e.javaClass.simpleName} ${e.message ?: ""}\n截图发给作者定位；登录态不会丢。",
+                    "Account page failed to start: ${e.javaClass.simpleName} ${e.message ?: ""}\nScreenshot this for the author; your login is safe."))
+            }.onFailure {
+                Toast.makeText(this, "启动失败 ${e.javaClass.simpleName}: ${e.message ?: ""}", Toast.LENGTH_LONG).show()
+                finish()
+            }
+        }
+    }
+
+    private fun onCreateInternal(savedInstanceState: Bundle?) {
         setContentView(R.layout.activity_account)
         findViewById<TextView>(R.id.error_title).text = L.t("页面加载失败", "Page failed to load")
         findViewById<TextView>(R.id.error_desc).text =
@@ -81,6 +119,8 @@ abstract class AccountActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.drawer_subtitle).text =
             L.t("点按切换 · 长按删除", "Tap to switch · Long-press to delete")
         findViewById<TextView>(R.id.btn_add).text = L.t("＋  添加账号", "＋  Add account")
+        findViewById<TextView>(R.id.btn_export_move).text =
+            L.t("导出搬家包（当前账号）", "Export move pack (this account)")
         repository = AccountRepository(this)
         drawer = findViewById(R.id.drawer)
         progress = findViewById(R.id.progress)
@@ -89,39 +129,60 @@ abstract class AccountActivity : AppCompatActivity() {
         accountList = findViewById(R.id.account_list)
 
         val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
+        var listError: String? = null
         accounts = when (val listed = repository.listResult()) {
             is AccountRepository.ListResult.Ok -> listed.accounts
             is AccountRepository.ListResult.Error -> {
-                Toast.makeText(this, listed.message, Toast.LENGTH_LONG).show()
+                listError = listed.message
                 emptyList()
             }
         }
         // 必须 ID 与槽号同时对上：旧任务在槽位被删后复用给新账号时恢复，
-        // 只按槽号选会误开新账号的会话。ID 缺失或不匹配一律回主界面。
+        // 只按槽号选会误开新账号的会话。ID 缺失或不匹配不误开他人 Profile，
+        // 但必须把具体原因弹出来，绝不静默弹回主界面（1.7.9）。
         current = accounts.firstOrNull { it.id == accountId && it.slot == slot }
         if (current == null) {
-            // 账号已被删除或槽位已复用（例如进程回收后从旧任务恢复）：回主界面，不误开他人 Profile。
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+            showOpenBlocked(
+                listError ?: L.t(
+                    "这个账号的记录已不存在或槽位已变更（可能刚被删除或恢复过）。\n回主界面刷新列表后再点。",
+                    "This account record no longer exists or its slot changed (it may have just been deleted or recovered).\nGo back to refresh the list, then tap again."
+                )
+            )
             return
         }
         // 打开/恢复 WebView 前独立交叉校验槽位归属标记（GPT 审查 01）：
-        // 索引槽号与标记对不上时绝不打开该槽 Cookie 目录，回主界面暂停处理。
-        if (!SlotOwner.verify(this, current!!)) {
-            Toast.makeText(
-                this, L.t("账号归属校验失败，已暂停打开以防串号。请勿卸载或清除应用数据。", "Ownership check failed; opening paused to prevent mix-ups. Do not uninstall or clear app data."),
-                Toast.LENGTH_LONG
-            ).show()
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+        // 只有标记 ID 与索引对不上（真串号风险）才拦截并弹明原因；
+        // 标记缺失/损坏/代次不一致在 SlotOwner 内自愈放行（1.7.9）。
+        SlotOwner.blockedReason(this, current!!)?.let { reason ->
+            showOpenBlocked(reason)
             return
         }
         if (!repository.touch(current!!.id)) {
             Toast.makeText(this, L.t("保存最近使用时间失败", "Failed to save last-used time"), Toast.LENGTH_SHORT).show()
         }
         titleView.text = current!!.name
-        Features.applyProxy(current!!.proxy)
-        setupWebView()
+        val hostLabel = findViewById<TextView>(R.id.subtitle_host)
+        hostLabel.text = pageHostLabel(null)
+        hostLabel.setOnClickListener {
+            Toast.makeText(this, hostLabel.text, Toast.LENGTH_LONG).show()
+        }
+        // 主按钮深色下白底，文字改黑（浅色黑底白字）
+        if (AppleDialog.isDark(this)) {
+            findViewById<TextView>(R.id.btn_add).setTextColor(0xFF1D1D1F.toInt())
+            findViewById<TextView>(R.id.btn_retry).setTextColor(0xFF1D1D1F.toInt())
+        }
+        runCatching { Features.applyProxy(current!!.proxy) }
+        // WebView 创建失败绝不闪退装作点了没反应：弹明原因（1.7.9）。
+        OpenLog.log(this, "acc$slot beforeWebView")
+        val webError = runCatching { setupWebView() }.exceptionOrNull()
+        OpenLog.log(this, "acc$slot afterWebView err=${webError?.javaClass?.simpleName}")
+        if (webError != null) {
+            showOpenBlocked(L.t(
+                "浏览器组件启动失败：${webError.javaClass.simpleName} ${webError.message ?: ""}\n回主界面再点一次；反复失败请重启手机后再试，登录态不会丢。",
+                "Browser component failed to start: ${webError.javaClass.simpleName} ${webError.message ?: ""}\nGo back and tap again; if it keeps failing, restart the phone. Your login is safe."
+            ))
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_CLEAR_CACHE, false)) {
             webView.clearCache(true)
             Toast.makeText(this, L.t("已清理「${current!!.name}」的缓存（登录态保留）", "Cleared cache for \"${current!!.name}\" (login kept)"), Toast.LENGTH_LONG).show()
@@ -129,32 +190,19 @@ abstract class AccountActivity : AppCompatActivity() {
         setupDrawer()
         findViewById<View>(R.id.btn_menu).setOnClickListener { drawer.openDrawer(GravityCompat.START) }
         findViewById<View>(R.id.btn_refresh).setOnClickListener { webView.reload() }
-        findViewById<View>(R.id.btn_home).setOnClickListener { webView.loadUrl(MuseWebView.HOME_URL) }
+        findViewById<View>(R.id.btn_home).setOnClickListener { webView.loadUrl(homeUrl()) }
         findViewById<View>(R.id.btn_retry).setOnClickListener {
             errorView.visibility = View.GONE
-            webView.reload()
+            if (::webView.isInitialized) webView.reload() else recreate()
         }
         findViewById<View>(R.id.btn_add).setOnClickListener { showAddDialog() }
-        listOf(R.id.btn_menu, R.id.btn_home, R.id.btn_refresh, R.id.btn_add, R.id.btn_retry)
-            .forEach { GlassUi.pressScale(findViewById(it)) }
-
-        // 底部导航（磨砂透镜）：横拖透镜放大镜下图标，松手吸附到入口后触发。
-        findViewById<FrostedLensNavView>(R.id.bottom_nav).apply {
-            items = listOf(
-                FrostedLensNavView.Item("☰", L.t("账号", "Accounts")),
-                FrostedLensNavView.Item("⌂", L.t("主页", "Home")),
-                FrostedLensNavView.Item("↻", L.t("刷新", "Refresh")),
-                FrostedLensNavView.Item("＋", L.t("添加", "Add"))
-            )
-            onItemSelected = { index ->
-                when (index) {
-                    0 -> drawer.openDrawer(GravityCompat.START)
-                    1 -> webView.loadUrl(MuseWebView.HOME_URL)
-                    2 -> webView.reload()
-                    3 -> showAddDialog()
-                }
-            }
+        findViewById<View>(R.id.btn_export_move).setOnClickListener {
+            drawer.closeDrawer(GravityCompat.START)
+            showExportMovePack()
         }
+        listOf(R.id.btn_menu, R.id.btn_home, R.id.btn_refresh, R.id.btn_add, R.id.btn_retry,
+            R.id.btn_export_move)
+            .forEach { GlassUi.pressScale(findViewById(it)) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -173,13 +221,89 @@ abstract class AccountActivity : AppCompatActivity() {
         // 保活：进程还在时 Activity 不重建、页面原样保留（见 onPause 不暂停 WebView）。
         // 只有进程被系统回收后才走到这里：先恢复历史栈，失败则回到上次页面而非首页，
         // 避免登录/验证码流程被打回起点。
-        if (savedInstanceState != null) {
-            // restoreState 后页面异步恢复，url 此刻可能为空，不能再叠加 loadUrl 冲掉恢复。
-            if (webView.restoreState(savedInstanceState) == null) {
-                webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
+        // 延迟到首帧后加载（1.7.14）：诊断日志显示 onResume 后约 70ms、pageStarted 前 CRASH，
+        // onCreate 内同步 loadUrl 触发的渲染进程启动与首帧绘制撞在一起。post 到消息队列尾，
+        // 先让窗口完成首帧，再加载；全包裹，失败弹明不闪退。
+        maybeWarnCustomSite()
+        // 同一槽位可能已换号。仅恢复本次分配保存的浏览历史。
+        val restore = savedInstanceState?.takeIf {
+            current?.matchesAllocation(it.getString(STATE_OWNER), it.getInt(STATE_SLOT, -1),
+                it.getLong(STATE_GENERATION)) == true
+        }
+        webView.post {
+            if (isFinishing || isDestroyed || blocked) return@post
+            runCatching {
+                OpenLog.log(this, "acc$slot loadStart")
+                // 搬家包导入的待写回 Cookie：必须在首次 loadUrl 前写回本账号 Profile。
+                val pendingCookie = current?.let { MovePack.takePending(this, slot, it.id) }
+                if (pendingCookie != null) {
+                    applyPendingCookie(pendingCookie)
+                } else if (restore != null) {
+                    if (webView.restoreState(restore) == null) {
+                        webView.loadUrl(lastUrl() ?: homeUrl())
+                    }
+                } else {
+                    webView.loadUrl(lastUrl() ?: homeUrl())
+                }
+            }.onFailure { e ->
+                OpenLog.log(this, "acc$slot loadFail\n" + e.stackTraceToString().take(2000))
+                runCatching { showOpenBlocked(L.t(
+                    "页面加载启动失败：${e.javaClass.simpleName} ${e.message ?: ""}\n截图发给作者定位；登录态不会丢。",
+                    "Page load failed to start: ${e.javaClass.simpleName} ${e.message ?: ""}")) }
             }
-        } else {
-            webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
+        }
+    }
+
+    /** 打不开时弹明具体原因，用户点按钮才回主界面，绝不静默弹回。 */
+    private fun showOpenBlocked(reason: String) {
+        blocked = true
+        // 告知主界面「已弹明原因」，心跳核查不再重复弹没打开（1.7.12）
+        runCatching {
+            java.io.File(filesDir, "open_blocked_acc$slot").writeText(
+                System.currentTimeMillis().toString())
+        }
+        OpenLog.log(this, "acc$slot blocked")
+        AppleDialog.show(this,
+            title = L.t("这个账号暂时打不开", "This account can't be opened right now"),
+            message = reason,
+            buttons = listOf(AppleDialog.Button(L.t("回主界面", "Back to accounts"), bold = true) {
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                finish()
+            }))
+    }
+
+    /**
+     * singleTask 复用已有实例时新 Intent 走这里（1.7.10 起不用 REORDER_TO_FRONT：旧任务活动已销毁时它只拉空任务再弹回主界面）。
+     * 旧版没重写：清缓存/指挥官/换账号的点击被静默吞掉，看着像点了没反应。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 全包裹（1.7.12 审查根因2）：旧版裸奔，抛异常直接进程死、无弹窗
+        runCatching { onNewIntentInternal(intent) }.onFailure { e ->
+            OpenLog.log(this, "acc$slot onNewIntentFail\n" + e.stackTraceToString().take(2000))
+            runCatching { showOpenBlocked(L.t(
+                "账号页处理新请求失败：${e.javaClass.simpleName} ${e.message ?: ""}\n截图发给作者定位；登录态不会丢。",
+                "Account page failed handling a new request: ${e.javaClass.simpleName} ${e.message ?: ""}")) }
+        }
+    }
+
+    private fun onNewIntentInternal(intent: Intent) {
+        setIntent(intent)
+        val accountId = intent.getStringExtra(EXTRA_ACCOUNT_ID)
+        if (accountId == null || accountId != current?.id) {
+            // 槽位已复用给别的账号：重建走完整校验，不拿旧实例顶替。
+            recreate()
+            return
+        }
+        reopening = pageStarted
+        if (intent.getBooleanExtra(EXTRA_CLEAR_CACHE, false) && ::webView.isInitialized) {
+            webView.clearCache(true)
+            Toast.makeText(this, L.t("已清理「${current?.name}」的缓存（登录态保留）", "Cleared cache for \"${current?.name}\" (login kept)"), Toast.LENGTH_LONG).show()
+        }
+        if (intent.hasExtra(EXTRA_COMMANDER_COMMAND)) {
+            commanderDone = false
+            if (::webView.isInitialized && webView.url != null) maybeRunCommander()
         }
     }
 
@@ -202,10 +326,20 @@ abstract class AccountActivity : AppCompatActivity() {
     }
 
     private fun openAccount(account: Account) {
-        val cls = Class.forName("com.lzl.musemulti.ui.Acc${account.slot}Activity")
-        startActivity(Intent(this, cls)
-            .putExtra(EXTRA_ACCOUNT_ID, account.id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        // 启动失败必须弹明原因，绝不静默没反应（1.7.9）。
+        runCatching {
+            val cls = Class.forName("com.lzl.musemulti.ui.Acc${account.slot}Activity")
+            startActivity(Intent(this, cls)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(EXTRA_ACCOUNT_ID, account.id)
+                )
+        }.onFailure { e ->
+            AppleDialog.show(this,
+                title = L.t("切换账号失败", "Failed to switch account"),
+                message = L.t("「${account.name}」启动失败：${e.javaClass.simpleName} ${e.message ?: ""}",
+                    "\"${account.name}\" failed to start: ${e.javaClass.simpleName} ${e.message ?: ""}"),
+                buttons = listOf(AppleDialog.Button(L.t("知道了", "OK"), bold = true)))
+        }
         // 当前账号进程保留在后台，系统内存不足时自行回收；登录态已落盘，回收不丢。
     }
 
@@ -217,7 +351,7 @@ abstract class AccountActivity : AppCompatActivity() {
             val cls = Class.forName("com.lzl.musemulti.ui.Clear${account.slot}Activity")
             startActivity(Intent(this, cls)
                 .putExtra(EXTRA_ACCOUNT_ID, account.id)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             if (account.id == current?.id) finish()
         }
     }
@@ -244,9 +378,24 @@ abstract class AccountActivity : AppCompatActivity() {
         }
     }
 
+    private fun pageHostLabel(url: String?): String =
+        Site.displayOrigin(url) ?: L.t("域名未确认", "Domain unverified")
+
+    private fun markOpen() {
+        if (blocked || isFinishing || isDestroyed) return
+        runCatching {
+            java.io.File(filesDir, "open_ok_acc$slot").writeText(System.currentTimeMillis().toString())
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        pageStarted = false
+        reopening = false
         webView = MuseWebView.create(this)
+        downloads.attach(webView)
+        val hostLabel = findViewById<TextView>(R.id.subtitle_host)
+        hostLabel.text = pageHostLabel(null)
         // 插到最底层，错误提示层（布局中已声明）保持在上层可点击。
         findViewById<android.widget.FrameLayout>(R.id.web_container).addView(webView, 0)
         webView.webViewClient = object : WebViewClient() {
@@ -254,11 +403,30 @@ abstract class AccountActivity : AppCompatActivity() {
                 handleOverrideUrl(request)
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (view !== webView) return
+                downloads.pageChanged(view)
+                OpenLog.log(this@AccountActivity, "acc$slot pageStarted")
+                hostLabel.text = pageHostLabel(url)
+                pageStarted = true
+                markOpen()
                 progress.visibility = View.VISIBLE
                 errorView.visibility = View.GONE
             }
 
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                if (view === webView) hostLabel.text = pageHostLabel(url)
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                if (view === webView) downloads.prepare(view)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
+                if (view !== webView) return
+                downloads.prepare(view)
+                hostLabel.text = pageHostLabel(view.url)
+                OpenLog.log(this@AccountActivity, "acc$slot pageFinished")
+                maybeMarkLoggedIn(url)
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush() // 登录态及时落盘，进程被杀不丢
                 saveLastUrl(url)
@@ -275,11 +443,20 @@ abstract class AccountActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 // 渲染进程被系统回收：重建 WebView 并回到上次页面，登录态在磁盘上不丢，
                 // 返回 true 阻止系统直接杀掉整个 App 进程。
-                val container = findViewById<android.widget.FrameLayout>(R.id.web_container)
-                container.removeView(view)
-                view.destroy()
-                setupWebView()
-                webView.loadUrl(lastUrl() ?: MuseWebView.HOME_URL)
+                // 全包裹（1.7.12）：重建失败弹明，不裸调 setupWebView 崩进程
+                runCatching {
+                    val container = findViewById<android.widget.FrameLayout>(R.id.web_container)
+                    downloads.detach(view)
+                    container.removeView(view)
+                    view.destroy()
+                    setupWebView()
+                    webView.loadUrl(lastUrl() ?: homeUrl())
+                }.onFailure { e ->
+                    OpenLog.log(this@AccountActivity, "acc$slot renderGoneFail\n" + e.stackTraceToString().take(2000))
+                    runCatching { showOpenBlocked(L.t(
+                        "页面渲染中断且重建失败：${e.javaClass.simpleName} ${e.message ?: ""}\n回主界面再点一次；登录态不会丢。",
+                        "Page rendering was interrupted and rebuild failed: ${e.javaClass.simpleName} ${e.message ?: ""}")) }
+                }
                 return true
             }
 
@@ -320,14 +497,22 @@ abstract class AccountActivity : AppCompatActivity() {
                 // 统一经 closePopup(实例) 移除释放：每个回调只关自己所属的
                 // 窗口，旧窗口迟到的 onDismiss 不会误关新窗口（GPT 审查 03）。
                 closePopup()
-                val popup = MuseWebView.create(this@AccountActivity)
+                val popup = try {
+                    MuseWebView.create(this@AccountActivity)
+                } catch (_: RuntimeException) {
+                    Toast.makeText(this@AccountActivity, L.t("登录窗口启动失败", "Could not open sign-in window"),
+                        Toast.LENGTH_LONG).show()
+                    return false
+                }
                 lateinit var dialog: AlertDialog
                 dialog = AlertDialog.Builder(this@AccountActivity)
+                    .setTitle(pageHostLabel(null))
                     .setView(popup)
                     .setNegativeButton(L.t("关闭", "Close")) { _, _ -> closePopup(dialog, popup) }
                     .create()
                 popupDialog = dialog
                 popupView = popup
+                downloads.attach(popup)
                 dialog.setOnDismissListener { closePopup(dialog, popup) }
                 popup.webChromeClient = object : WebChromeClient() {
                     override fun onCloseWindow(window: WebView) {
@@ -351,6 +536,19 @@ abstract class AccountActivity : AppCompatActivity() {
                     }
                 }
                 popup.webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                        downloads.pageChanged(view)
+                        if (view === popupView) dialog.setTitle(pageHostLabel(url))
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        if (view === popupView) downloads.prepare(view)
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                        if (view === popupView) dialog.setTitle(pageHostLabel(url))
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView, request: WebResourceRequest
                     ): Boolean = handleOverrideUrl(request)
@@ -397,46 +595,42 @@ abstract class AccountActivity : AppCompatActivity() {
                 callback.invoke(origin, false, false)
             }
         }
-        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            runCatching {
-                val uri = Uri.parse(url)
-                // 只下载 http/https；不手工附带 Cookie：系统下载器会把请求头
-                // 存入下载数据库并在重定向时原样重发，跨域跳转会把登录凭据
-                // 带给其他域名。需鉴权的文件请用网站给的短期下载链接。
-                require(uri.scheme == "https" || uri.scheme == "http") { L.t("不支持的下载地址", "Unsupported download address") }
-                val request = DownloadManager.Request(uri).apply {
-                    setMimeType(mimeType)
-                    addRequestHeader("User-Agent", userAgent)
-                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    setDestinationInExternalPublicDir(
-                        Environment.DIRECTORY_DOWNLOADS,
-                        android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    )
-                }
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                Toast.makeText(this, L.t("已开始下载", "Download started"), Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this, L.t("下载失败", "Download failed"), Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) {
-            webView.onResume()
-            webView.resumeTimers()
+        // super 也包裹（1.7.14）：旧版 super 在包裹外，框架层抛异常直接 CRASH 无弹窗。
+        runCatching { super.onResume() }.onFailure { e ->
+            OpenLog.log(this, "acc$slot superResumeFail\n" + e.stackTraceToString().take(2000))
         }
-        if (::accountList.isInitialized) refreshAccountList()
+        OpenLog.log(this, "acc$slot onResume")
+        // 先恢复浏览器和账号列表，失败时不记成功。
+        runCatching {
+            if (::webView.isInitialized) {
+                webView.onResume()
+                webView.resumeTimers()
+            }
+            if (::accountList.isInitialized) refreshAccountList()
+        }.onFailure { e ->
+            OpenLog.log(this, "acc$slot onResumeFail\n" + e.stackTraceToString().take(2000))
+            runCatching { showOpenBlocked(L.t(
+                "账号页恢复失败：${e.javaClass.simpleName} ${e.message ?: ""}\n截图发给作者定位；登录态不会丢。",
+                "Account page failed to resume: ${e.javaClass.simpleName} ${e.message ?: ""}")) }
+            return
+        }
+        // 复用已有页面不会再次收到 onPageStarted。冷启动仍须等待首次导航。
+        if (reopening && pageStarted) markOpen()
+        reopening = false
     }
 
     override fun onPause() {
         // 关键保活：切后台（去邮箱看验证码）时不调用 webView.onPause()/pauseTimers()，
         // 页面 JS、倒计时和登录流程继续跑，回来原样继续，不重载、不掉流程。
         // 只把 Cookie 落盘并记下当前页，防进程被系统回收后无处恢复。
-        if (::webView.isInitialized) {
-            CookieManager.getInstance().flush()
-            saveLastUrl(webView.url)
+        runCatching {
+            if (::webView.isInitialized) {
+                CookieManager.getInstance().flush()
+                saveLastUrl(webView.url)
+            }
         }
         super.onPause()
     }
@@ -515,7 +709,7 @@ abstract class AccountActivity : AppCompatActivity() {
         if (queue.length() == 0) {
             Toast.makeText(this, L.t("指挥官：全部 $total 段派活完成", "Commander: all $total parts sent"), Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             return
         }
         val next = queue.getJSONObject(0)
@@ -525,35 +719,194 @@ abstract class AccountActivity : AppCompatActivity() {
         val cls = Class.forName("com.lzl.musemulti.ui.Acc${slot}Activity")
         Toast.makeText(this, L.t("指挥官进度 ${idx + 1}/$total：下一段发给「${next.optString("name")}」", "Commander ${idx + 1}/$total: next part goes to \"${next.optString("name")}\""), Toast.LENGTH_SHORT).show()
         startActivity(Intent(this, cls)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(EXTRA_ACCOUNT_ID, next.optString("id"))
             .putExtra(EXTRA_COMMANDER_COMMAND, next.optString("prompt"))
             .putExtra(EXTRA_COMMANDER_QUEUE_JSON, rest.toString())
             .putExtra(EXTRA_COMMANDER_INDEX, idx + 1)
             .putExtra(EXTRA_COMMANDER_TOTAL, total)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            )
+    }
+
+    /**
+     * 导出单账号加密搬家包（1.7.17）：只有本账号进程能读自己的 Cookie。
+     * 明文 Cookie 只进加密文件，绝不显示/复制/进日志。
+     */
+    private fun showExportMovePack() {
+        val cur = current ?: return
+        if (com.lzl.musemulti.MuseMultiApp.webViewInitError != null) {
+            Toast.makeText(this, L.t("浏览器组件异常，已阻止导出防串号",
+                "Browser component error — export blocked to prevent mix-ups"), Toast.LENGTH_LONG).show()
+            return
+        }
+        val cookie = runCatching { CookieManager.getInstance().getCookie(cur.siteUrl) }
+            .getOrNull()
+        if (cookie.isNullOrBlank() || MovePack.parseCookieHeader(cookie).isEmpty()) {
+            AppleDialog.show(this,
+                title = L.t("还没有可导出的登录态", "No login to export yet"),
+                message = L.t("「${cur.name}」还没登录成功。先在这个账号里登录，再导出搬家包。",
+                    "\"${cur.name}\" is not signed in yet. Sign in inside this account first, then export the move pack."),
+                buttons = listOf(AppleDialog.Button(L.t("知道了", "OK"), bold = true)))
+            return
+        }
+        AppleDialog.show(this,
+            title = L.t("导出搬家包「${cur.name}」", "Export move pack \"${cur.name}\""),
+            message = L.t(
+                "⚠️ 搬家包里装着这个账号的登录态：拿到文件和密码的人，能直接登你的号，没有撤销办法。\n" +
+                    "别发聊天软件、别存云盘自动同步；换手机导入完，立刻删掉两边的文件。\n" +
+                    "导入后会话有效期会被延长到约 ${MovePack.COOKIE_LIFETIME_DAYS} 天。" +
+                    "\n新版搬家包需用新版 App 导入。" +
+                    if (com.lzl.musemulti.data.Site.isMuse(cur.siteUrl)) ""
+                    else "\n非 Muse 站点尽力恢复登录态，不保证免登录。",
+                "⚠️ This pack contains this account's login: anyone with the file and password can sign in as you, with no way to revoke it.\n" +
+                    "Don't send it via chat apps or cloud sync; delete the file on both phones right after importing.\n" +
+                    "The session lifetime is extended to about ${MovePack.COOKIE_LIFETIME_DAYS} days after import." +
+                    "\nNew move packs need the new app version to import." +
+                    if (com.lzl.musemulti.data.Site.isMuse(cur.siteUrl)) ""
+                    else "\nFor non-Muse sites, login restore is best-effort and not guaranteed."),
+            messageColor = if (AppleDialog.isDark(this)) 0xFFFF453A.toInt() else 0xFFD70015.toInt(),
+            buttons = listOf(
+                AppleDialog.Button(L.t("取消", "Cancel")),
+                AppleDialog.Button(L.t("我知道了，继续", "I understand, continue"),
+                    destructive = true, bold = true) {
+                    Dialogs.showSetPassword(this,
+                        title = L.t("给搬家包设密码", "Set a password for the move pack"),
+                        message = L.t("新手机导入时要输这个密码。密码忘了，搬家包就打不开了。",
+                            "You'll enter this password when importing on the new phone. If you forget it, the pack cannot be opened."),
+                        confirmLabel = L.t("导出", "Export")) { pw ->
+                        pendingMoveExport = MovePack.encrypt(
+                            MovePack.buildPlaintext(cur, cookie), pw, kind = MovePack.KIND)
+                        moveExportLauncher.launch("muse-multi-movepack.mmbak")
+                    }
+                }
+            ))
+    }
+
+    /**
+     * 把搬家包 Cookie 写回本账号 Profile 后再加载主页。
+     * 调用前已确认账号 ID/槽位归属；webViewInitError 非空时绝不写（防落默认目录串号）。
+     * 全程不记录 Cookie 内容，只记条数。
+     */
+    private fun applyPendingCookie(cookieHeader: String) {
+        if (com.lzl.musemulti.MuseMultiApp.webViewInitError != null) {
+            OpenLog.log(this, "acc$slot moveImportBlocked initError")
+            Toast.makeText(this, L.t("浏览器组件异常，已阻止恢复登录态防串号，请手动登录",
+                "Browser component error — login restore blocked to prevent mix-ups; sign in manually"),
+                Toast.LENGTH_LONG).show()
+            webView.loadUrl(homeUrl())
+            return
+        }
+        val pairs = MovePack.parseCookieHeader(cookieHeader)
+        if (pairs.isEmpty()) {
+            webView.loadUrl(homeUrl())
+            return
+        }
+        OpenLog.log(this, "acc$slot moveImport cookies=${pairs.size}")
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        var remaining = pairs.size
+        var loaded = false
+        fun loadOnce() {
+            if (loaded) return
+            loaded = true
+            runCatching { manager.flush() }
+            webView.loadUrl(homeUrl())
+        }
+        val now = System.currentTimeMillis()
+        pairs.forEach { (name, value) ->
+            manager.setCookie(homeUrl(), MovePack.buildSetCookie(name, value, now,
+                com.lzl.musemulti.data.Site.hostOf(homeUrl()) ?: "muse.ai")) {
+                remaining--
+                if (remaining <= 0) loadOnce()
+            }
+        }
+        // 回调迟迟不齐也别卡死在白屏：3 秒兜底加载。
+        webView.postDelayed({ loadOnce() }, 3000)
+    }
+
+    private fun homeUrl(): String = current?.siteUrl ?: MuseWebView.HOME_URL
+
+    /** 自定义站点首次打开：弹窗核对域名防钓鱼，只弹一次。 */
+    private fun maybeWarnCustomSite() {
+        val cur = current ?: return
+        if (!com.lzl.musemulti.data.Site.isCustom(cur.siteUrl)) return
+        if (com.lzl.musemulti.data.AccountState.siteWarnSeen(this, slot, cur.id)) return
+        com.lzl.musemulti.data.AccountState.markSiteWarnSeen(this, slot, cur.id)
+        val host = com.lzl.musemulti.data.Site.hostOf(cur.siteUrl) ?: cur.siteUrl
+        AppleDialog.show(this,
+            title = L.t("核对域名", "Check the domain"),
+            message = L.t("这个账号打开的是自定义站点：\n$host\n\n输密码前务必确认这就是你要登的站，形似域名可能是钓鱼站。顶栏会一直显示真实域名。",
+                "This account opens a custom site:\n$host\n\nBefore entering a password, make sure this is really the site you want — lookalike domains may be phishing. The top bar always shows the real domain."),
+            buttons = listOf(AppleDialog.Button(L.t("知道了", "Got it"), bold = true)))
+    }
+
+    /**
+     * 登录状态标记（1.7.17 + 1.8.0 分站点判定，见 SiteRules）：
+     * 明确登录路径标回未登录；预置站非登录页+会话 Cookie 标已登录并 flush；
+     * 自定义站不自动标已登录（长按手动标记），异域跳转中不误伤。
+     */
+    private fun maybeMarkLoggedIn(url: String?) {
+        val cur = current ?: return
+        val cookie = runCatching { CookieManager.getInstance().getCookie(cur.siteUrl) }
+            .getOrNull()
+        val names = cookie?.let { MovePack.parseCookieHeader(it) }
+            ?.map { it.first.lowercase(java.util.Locale.ROOT) }?.toSet() ?: emptySet()
+        when (com.lzl.musemulti.data.SiteRules.verdict(cur.siteUrl, url, names)) {
+            com.lzl.musemulti.data.SiteRules.Verdict.LOGGED_OUT -> {
+                if (cur.loggedIn && repository.update(cur.id, loggedIn = false)) {
+                    current = cur.copy(loggedIn = false)
+                    refreshAccountList()
+                }
+            }
+            com.lzl.musemulti.data.SiteRules.Verdict.LOGGED_IN -> {
+                if (cur.loggedIn) return
+                if (repository.update(cur.id, loggedIn = true)) {
+                    current = cur.copy(loggedIn = true)
+                    runCatching { CookieManager.getInstance().flush() }
+                    Toast.makeText(this, L.t("已登录「${cur.name}」", "Signed in to \"${cur.name}\""), Toast.LENGTH_SHORT).show()
+                    refreshAccountList()
+                }
+            }
+            com.lzl.musemulti.data.SiteRules.Verdict.UNKNOWN -> Unit
+        }
     }
 
     private fun saveLastUrl(url: String?) {
-        // 只记 muse.ai 的路径（不存 query，避免把验证码/令牌类参数落盘）。
+        // 只记本站点的路径（不存 query，避免把验证码/令牌类参数落盘）。
         val uri = url?.let { Uri.parse(it) } ?: return
         if (uri.scheme != "https") return
         val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return
-        // 备用地址只保留 Muse 主域/子域（第三方登录页不落盘冷启动重开），
-        // 读写核对账号 ID，槽位复用不串到旧账号页面。
-        if (host != "muse.ai" && !host.endsWith(".muse.ai")) return
+        val siteHost = com.lzl.musemulti.data.Site.hostOf(homeUrl()) ?: return
+        // 第三方登录页不落盘冷启动重开；读写核对账号 ID，槽位复用不串页面。
+        if (!com.lzl.musemulti.data.Site.isSiteHost(homeUrl(), host)) return
+        // 登录/验证码页不记为上次页面（1.7.17）：记了下次冷启动直接停在那页，
+        // 看着像掉登录。保留之前记的正常页面。
+        if (com.lzl.musemulti.data.SiteRules.isLoginPath(uri.path)) return
         // 用 encodedPath：uri.path 会把 %3F/%23 解码成 ?/#，
         // 可能把路径里编码的参数变成 query 落盘。
         val clean = "https://$host${uri.encodedPath ?: "/"}"
         val id = current?.id ?: return
-        com.lzl.musemulti.data.AccountState.saveLastUrl(this, slot, id, clean)
+        com.lzl.musemulti.data.AccountState.saveLastUrl(this, slot, id, clean, siteHost)
     }
 
-    private fun lastUrl(): String? =
-        current?.id?.let { com.lzl.musemulti.data.AccountState.lastUrl(this, slot, it) }
+    private fun lastUrl(): String? {
+        val siteHost = com.lzl.musemulti.data.Site.hostOf(homeUrl()) ?: return null
+        val saved = current?.id?.let {
+            com.lzl.musemulti.data.AccountState.lastUrl(this, slot, it, siteHost)
+        } ?: return null
+        // 旧版可能已把登录/验证码页记成上次页面：冷启动改开首页，不停在那页。
+        val uri = runCatching { Uri.parse(saved) }.getOrNull() ?: return null
+        return if (com.lzl.musemulti.data.SiteRules.isLoginPath(uri.path)) null else saved
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::webView.isInitialized) webView.saveState(outState)
+        val owner = current ?: return
+        if (::webView.isInitialized && !blocked && webView.saveState(outState) != null) {
+            outState.putString(STATE_OWNER, owner.id)
+            outState.putInt(STATE_SLOT, owner.slot)
+            outState.putLong(STATE_GENERATION, owner.generation)
+        }
     }
 
     /**
@@ -568,6 +921,9 @@ abstract class AccountActivity : AppCompatActivity() {
         if (expectedDialog != null && popupDialog !== expectedDialog) return
         if (expectedView != null && popupView !== expectedView) return
         val popup = popupView ?: run { popupDialog = null; return }
+        // 销毁弹窗前先 flush：OAuth 弹窗里刚拿到的登录 Cookie 别丢（1.7.17）。
+        runCatching { CookieManager.getInstance().flush() }
+        downloads.detach(popup)
         popupView = null
         val dialog = popupDialog
         popupDialog = null
@@ -577,15 +933,24 @@ abstract class AccountActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        closePopup()
-        if (::webView.isInitialized) {
-            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-            webView.destroy()
+        OpenLog.log(this, "acc$slot onDestroy finishing=$isFinishing")
+        runCatching { closePopup() }
+        runCatching {
+            if (::webView.isInitialized) {
+                downloads.detach(webView)
+                // 销毁 WebView 前先 flush，登录态落盘不丢（1.7.17）。
+                runCatching { CookieManager.getInstance().flush() }
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView.destroy()
+            }
         }
         super.onDestroy()
     }
 
     companion object {
+        private const val STATE_OWNER = "history_owner"
+        private const val STATE_SLOT = "history_slot"
+        private const val STATE_GENERATION = "history_generation"
         const val EXTRA_ACCOUNT_ID = "account_id"
         const val EXTRA_COMMANDER_COMMAND = "commander_command"
         const val EXTRA_COMMANDER_QUEUE = "commander_queue"

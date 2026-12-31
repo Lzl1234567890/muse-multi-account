@@ -45,7 +45,7 @@ object Support {
             setPadding(dp(28), dp(24), dp(28), dp(8))
         }
         column.addView(TextView(activity).apply {
-            text = "❤  ${SupportConfig.TITLE}"
+            text = SupportConfig.TITLE
             textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(activity.getColor(R.color.on_surface))

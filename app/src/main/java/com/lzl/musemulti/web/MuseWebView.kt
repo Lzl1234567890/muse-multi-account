@@ -5,6 +5,7 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
+import com.lzl.musemulti.MuseMultiApp
 
 object MuseWebView {
     const val HOME_URL = "https://muse.ai"
@@ -15,6 +16,10 @@ object MuseWebView {
      */
     @SuppressLint("SetJavaScriptEnabled")
     fun create(context: Context): WebView {
+        // 后缀没设上绝不建 WebView：会落入默认目录与其他账号串号（1.7.12）。
+        MuseMultiApp.webViewInitError?.let {
+            throw IllegalStateException("WebView 独立目录初始化失败，已阻止打开以防串号：$it")
+        }
         val webView = WebView(context)
         with(webView.settings) {
             // muse.ai 是重 JS 的 Web 应用，必须开启；不注入任何 JS 接口。
@@ -32,7 +37,8 @@ object MuseWebView {
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            safeBrowsingEnabled = true
+            // safeBrowsing 关闭（1.7.14）：部分 OEM WebView 在其初始化线程崩溃带走进程。
+            safeBrowsingEnabled = false
             // 弹窗（如 OAuth）由 WebChromeClient 在同进程内处理，保证同一 Profile。
             setSupportMultipleWindows(true)
             // 脚本自动开窗关闭：只有用户手势触发的 window.open 才走
@@ -43,8 +49,6 @@ object MuseWebView {
             useWideViewPort = true
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = true
-            // 切后台/小窗时预渲染并保持页面状态，回来不白屏不重载。
-            offscreenPreRaster = true
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -52,9 +56,6 @@ object MuseWebView {
             setAcceptThirdPartyCookies(webView, true)
         }
         webView.isVerticalScrollBarEnabled = true
-        // 渲染进程保活：切到邮箱看验证码时系统优先不回收本页渲染进程，
-        // 页面状态（登录/验证码流程）回来还在。false = 不因不可见自动降级。
-        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         return webView
     }
 }
